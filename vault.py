@@ -220,7 +220,10 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
     (directory/'.obsidian').mkdir()
     write_json(directory/'.obsidian/graph.json',dict(search='path:files/',showTags=False,showAttachments=False,
                                                      hideUnresolved=True,showOrphans=True,colorGroups=colors))
-    write_json(directory/'dependencies.json',dict(graph,notes=notes))
+    dependencies = dict(graph, notes=notes)
+    if comparison:
+        dependencies['snapshot_fingerprint'] = comparison['after_snapshot']
+    write_json(directory/'dependencies.json', dependencies)
     write_json(directory/'coverage.json',coverage_report(snapshot))
     return notes
 

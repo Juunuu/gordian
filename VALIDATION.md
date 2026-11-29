@@ -1,3 +1,76 @@
+# Gordian P4 final hardening
+
+Checkpoint `1fee265d4c25419d5c5fce188e3df079e60fd226` on `p4-acceptance`. Integration baseline `7ef0d03`. New validation logs and regenerated artifacts are under `~/maps/gordian-p4-acceptance/hardening`. The original acceptance evidence and Bawi worktree were preserved.
+
+## Final gates
+
+| Gate | Result |
+|---|---|
+| Complete portable suite | PASS, 70 tests, including a new origin-coverage regression and assertions for scope-level and historical graph bindings. |
+| Rust formatting and strict Clippy | PASS on `gordian`, `base-db`, `hir`, `hir-def`, `ide` and `project-model` with Rust 1.99.0. These are the owned extractor and all packages patched by Gordian. Clippy used `--locked --release --no-deps -- -D warnings`; no lint exceptions were added. Untouched dependencies were built as needed. |
+| Fresh pinned release build | PASS. Upstream archive verified against `upstream/SHA256SUMS`; toolchain commit `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`; all five patches applied. Locked release compilation linked `gordian` in 52.48 s with existing dependency caches. |
+| Native semantic validation | PASS on the newly installed engine. All four HIR witnesses, structural repeat, independent vault export, four lenses, audit and context workflows passed. The extended fixture's complete snapshot and dependency index matched byte-for-byte between the previous and final engines. |
+| Independent Bawi regression | PASS, both retained canonical bundles verified and regenerated Behaviour and Combined comparisons, fixed and evolving scopes, and candidate vault passed the independent checker. |
+| Dependency boundaries | PASS. Native extraction and verification ran in a clean venv without NetworkX. Historical workspace and file comparison ran there with a Python-only PATH. |
+| Determinism and byte budgets | PASS. Complete Behaviour and evidence Markdown matched for hash seeds 1 and 317. Exact 2, 4 and 8 KiB ceilings, UTF-8, JSON, omitted counts and absent source payloads verified. A 32-byte budget failed explicitly with empty stdout. |
+| Historical vault | PASS, 348 candidate notes and 1,381 directed pairs independently matched the projection, including actual outgoing note links. The exported candidate fingerprint and parameters matched the comparison. |
+| Bawi recapture | NOT RUN. The native changes affect formatting and lookup-only collection implementation. The live old/new fixture comparison matched exactly, and the archived Bawi facts and fingerprints remain independently verified. |
+| Native Obsidian visual rerun | NOT RUN. This revision adds machine-readable graph provenance and preserves the rendered notes and links. The prior Windows-local visual PASS is recorded below. |
+
+All ten previously recorded Clippy diagnostics were in owned Rust. The extractor now uses rust-analyzer's existing locked Fx hash types for lookup-only tables, removes a needless borrow and combines two nested pattern checks. No iteration depends on the changed hash containers. Two formatting defects in upstream additions were corrected directly in `extractor/units.patch`. The broader formatting and lint gates passed on every patched package. No upstream revision or extraction rule changed.
+
+The installed `.build/gordian-engine` and Cargo's new `.build/target/release/gordian` both hash to `3f114775844889c54509b4c2dcb2d4f91afd6a83790025ac9d7b4d9aa46b852a`, distinct from the prior `db6d4963f0178b9ceab9902c49d94b844f41720aa8600bd409bb501b45d34242`. The final lockfile hashes to `24a861f950a6498142445ff50edef31d55a180205e6fa845ded3f74a7d45804c`. The only dependency change is the owned crate's explicit use of the already locked `rustc-hash` 2.1.2. Input and executable hashes are in `hardening/provenance.sha256`; the toolchain and commands are in `rustc.txt` and `build.log`.
+
+## Coverage and Bawi regression
+
+Canonical unresolved relationships carry originating files, contexts and kinds on both Bawi sides. All changed unresolved buckets belong to the same workspace `bawi` library context. Four operator observations disappeared from `connection.rs`, three appeared in `peer_transport.rs`, and one appeared in `attempt_authority.rs`. One unresolved method appeared in `peer_transport.rs`. They are observations by bucket, without individual historical pairing or attribution to lost resolved calls. The definition diagnostic count changed 207 → 206 and the snapshots have no diagnostic sites for that change. The global qualification remains justified for this comparison.
+
+When a candidate records an unresolved observation in the same origin file, corresponding context and kind as a lost resolved or contract contribution, that contribution receives an uncertainty flag. This also works with equal overall unresolved totals. Unscoped candidate observations, unexplained aggregate changes, global diagnostics and degraded captures retain a conservative global flag. Existing endpoint coverage and membership checks remain. No canonical schema change.
+
+The independent checker preserved the two exact Bawi revisions listed in the previous record and verified their 72 exact contexts. It reproduced 346 → 348 files, 24 modifications, −95 lines, 1,372 → 1,381 Behaviour pairs and 2,468 → 2,478 Combined pairs. It reproduced the fixed community's −609 lines, −8 internal and +17 boundary pairs, the complement's +514 lines, 76 seam crossing pairs on each side, and the 1,497 → 1,589 line fixed island. The rediscovered island has eight files, 1,384 lines and five retained fixed members. Canonical evidence again traced two `generate_attempt_id` calls from `connection.rs` before and two from `attempt_authority.rs` after. The final workspace output has the checkpoint fingerprints and the same previous comparison facts, plus the explicit coverage-scope and partition-level fields.
+
+## Memory, artifacts and context
+
+Two decoded snapshots occupied about 445 MiB RSS before comparison. The snapshot JSON inputs were about 93 MiB each, and the JSON decoder plus the second decoded bundle set the new peak. Verification indexes and captured-source hashing were transient; source bytes were read one file at a time. In the baseline instrumented run, graph projections added about 1.8 MiB RSS, preparing the measurement evidence indexes about 14 MiB, pair and entity correspondence plus evidence grouping about 13 MiB, and candidate partitioning about 11 MiB. Serialization of the complete comparison added about 3 MiB RSS after the result was built. RSS differences are process phase samples, with allocator reuse between phases.
+
+The old snapshot fingerprint allocated a full canonical JSON string and UTF-8 byte copy. Streaming its canonical rows into the same SHA-256 byte stream preserved both established snapshot fingerprints and removed that transient peak.
+
+| Genuine Bawi CLI measurement | Checkpoint → hardened |
+|---|---:|
+| Behaviour complete wall time | 6.51 → 6.40 s |
+| Behaviour complete peak RSS | 635,820 → 552,536 KiB (13.1% reduction) |
+| Behaviour complete size | 2,916,669 → 2,916,713 bytes |
+| Hardened Combined wall time / RSS / size | 6.63 s / 552,536 KiB / 3,458,049 bytes |
+
+Measurements are local observations with some concurrent validation. The RSS difference has a phase-level explanation. Wall time does not establish a controlled speedup. Both snapshots still load as Python objects. The synthetic benchmark detected all 235 changed pairs and wrote 2,115,863 bytes complete, with 144,484 KiB process peak RSS and 0.749 s median fresh CLI. Its median load, comparison and JSON render times were 0.306, 0.459 and 0.0037 s.
+
+The 4 KiB Behaviour briefings remain 4,057 Markdown bytes for 17 of 54 changed pairs and 3,907 JSON bytes for 10. At 2 KiB the sizes were 2,039 and 1,927 bytes; at 8 KiB they were 8,111 and 7,998 bytes. Targeted retrieval still returns both originating attempt-authority call groups. No renderer changes were needed.
+
+Retained dependency rows still reference projected endpoint pairs. Changed rows reference canonical evidence by side. Complete output retains file and entity inventories for offline inspection. It records the fixed baseline partition level, and the historical graph now carries the candidate fingerprint. Analysis and audit identity digests and the comparison's exact side projections remain the join keys. The README documents verification by deterministic regeneration, including why the content digest alone does not establish correctness. A future consumer can work from compact derived artifacts and request evidence from the applicable bundle. No interactive layer was added.
+
+## Reproduction
+
+```bash
+cd ~/dev/Gordian
+source .venv/bin/activate
+bash build.sh --validate
+sha256sum .build/gordian-engine .build/target/release/gordian
+bash test.sh --python-only
+RUSTUP_TOOLCHAIN=1.99.0 bash test.sh
+python tests/benchmark_compare.py
+d=~/maps/gordian-p4-acceptance/hardening
+./gordian verify "$d/before"
+./gordian verify "$d/after"
+PYTHONHASHSEED=317 /usr/bin/time -v ./gordian compare "$d/before" "$d/after"   --lens behaviour --detail complete --output "$d/manual-replay.json"
+cmp "$d/manual-replay.json" "$d/behaviour.json"
+PYTHONPATH=. python "$d/profile.py" "$(dirname "$d")"
+python "$d/check_bawi.py"
+```
+
+PASS for final P4 acceptance. No outstanding acceptance blocker. Larger comparisons still pay the cost of decoding two canonical bundles, and missing diagnostic locations still limit coverage attribution. Neither limitation requires a change to the canonical format.
+
+---
+
 # Gordian P4 local acceptance
 
 ## Integration and gates

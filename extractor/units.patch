@@ -17,12 +17,17 @@
      pub version: Option<String>,
      /// A name used in the package's project declaration: for Cargo projects,
      /// its `[package].name` can be different for other project types or even
-@@ -560,11 +563,15 @@
+@@ -560,11 +563,20 @@
                  is_proc_macro,
                  proc_macro_cwd,
              },
 -            extra: ExtraCrateData { version, display_name, potential_cfg_options },
-+            extra: ExtraCrateData { version, display_name, potential_cfg_options, gordian_unit: None },
++            extra: ExtraCrateData {
++                version,
++                display_name,
++                potential_cfg_options,
++                gordian_unit: None,
++            },
              cfg_options,
              env,
              ws_data,
@@ -34,12 +39,16 @@
      }
  
      pub fn add_dep(
-@@ -668,7 +675,7 @@
+@@ -668,7 +680,10 @@
              };
  
-             let unique_crate_data =
+-            let unique_crate_data =
 -                UniqueCrateData { root_file_id: krate.basic.root_file_id, disambiguator };
-+                UniqueCrateData { root_file_id: krate.basic.root_file_id, disambiguator, gordian_unit: krate.extra.gordian_unit };
++            let unique_crate_data = UniqueCrateData {
++                root_file_id: krate.basic.root_file_id,
++                disambiguator,
++                gordian_unit: krate.extra.gordian_unit,
++            };
              let crate_input = match crates_map.0.entry(unique_crate_data) {
                  Entry::Occupied(entry) => {
                      let old_crate = *entry.get();

@@ -21,3 +21,6 @@ Gordian makes architectural complexity visible. It must not become an example of
 - Fixed baseline membership and independently rediscovered candidate membership answer different questions. Reuse `measure`, `analysis` and `audit`; keep discovery separate from enrichment. Compare outside-scope and whole-workspace measurements without quality scoring. Do not invent historical seeds or forced community identities.
 - Historical briefings share `context.render` byte enforcement and `context.grouped` evidence presentation. Complete comparison goes to an explicit fresh artifact. Vault history is plain text/tags over one actual candidate projection; never manufacture historical links.
 - A passing Python historical oracle does not establish native Rust semantic correctness. Record exact observed validation and outstanding native/Bawi/Obsidian acceptance.
+
+- Release checks cover the owned extractor and packages changed by Gordian's pinned upstream patches. Run the locked build with formatting and strict Clippy, then exercise the newly linked engine with native witnesses.
+- Bind historical artifacts to both snapshot fingerprints, exact projections, and their analytical inputs. Keep comparison verification based on regeneration. Historical graph exports carry the candidate fingerprint so a reader can check the join without loading both snapshots.

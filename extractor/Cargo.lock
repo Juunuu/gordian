@@ -750,6 +750,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
 
 [[package]]
+name = "gordian"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "hir",
+ "hir-def",
+ "hir-expand",
+ "hir-ty",
+ "ide-db",
+ "load-cargo",
+ "project-model",
+ "rustc-hash 2.1.2",
+ "serde_json",
+ "syntax",
+ "tracing-subscriber",
+ "vfs",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2425,24 +2444,6 @@ dependencies = [
  "libc",
  "linux-raw-sys",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "gordian"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "hir",
- "hir-def",
- "hir-expand",
- "hir-ty",
- "ide-db",
- "load-cargo",
- "project-model",
- "serde_json",
- "syntax",
- "tracing-subscriber",
- "vfs",
 ]
 
 [[package]]

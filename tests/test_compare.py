@@ -92,6 +92,29 @@ class Comparison(unittest.TestCase):
         self.assertIsNone(result['community_evolution'])
         self.assertIn('rediscovery_limitation', result)
 
+    def test_unresolved_observations_qualify_only_matching_origins(self):
+        self.a['coverage']['resolution_unresolved'] = 1
+        self.b['coverage']['resolution_unresolved'] = 2
+        rekey(self.b, 'relationships', self.ev['reverse'],
+              target=None, to_file=None, resolution='unresolved')
+        self.drop('cd')
+        for count in (2, 1):
+            if count == 1:
+                self.drop('unresolved')
+                self.b['coverage']['resolution_unresolved'] = count
+            result = self.result(lens='behaviour')
+            self.assertFalse(result['compatibility']['global_coverage_warning'])
+            rows = {tuple((p['before'] or p['after'])['files']): p for p in result['dependencies']}
+            uncertain = rows[self.ids['b'], self.ids['a']]
+            unrelated = rows[self.ids['c'], self.ids['d']]
+            self.assertEqual(uncertain['status'], 'no-longer-observed')
+            self.assertEqual(unrelated['status'], 'observed-removal')
+        unknown = next(r for r in self.b['relationships'] if r['resolution'] == 'unresolved')
+        rekey(self.b, 'relationships', unknown['id'], site=None, context=None,
+              from_file=None, owner=None)
+        result = self.result(lens='behaviour')
+        self.assertTrue(result['compatibility']['global_coverage_warning'])
+
     def test_retained_pairs_reference_each_projection(self):
         result = self.result()
         for snapshot, side, params in zip((self.a, self.b), ('before', 'after'), result['compared_projection']):
@@ -122,6 +145,7 @@ class Comparison(unittest.TestCase):
         r=self.result(before_analysis=an,before_audit=au,island=au['islands'][0]['id'],rediscover=True)
         self.assertEqual(r['scope']['before'],au['islands'][0]['members']);self.assertEqual(r['evolving_islands']['status'],'rediscovered');self.assertEqual(r['community_evolution']['status'],'overlap-not-architectural-proof')
         self.assertIn('enrichment',r)
+        self.assertEqual(r['scope']['level'], au['level'])
         if au['seams']:
             r=self.result(before_analysis=an,before_audit=au,seam=au['seams'][0]['id']);self.assertEqual(r['seam_evolution']['before'],r['seam_evolution']['after'])
     def test_wrong_artifact(self):
@@ -141,7 +165,10 @@ class Comparison(unittest.TestCase):
         artifact=json.loads(out.read_bytes());self.assertEqual(artifact['comparison_id'],digest({k:v for k,v in artifact.items() if k!='comparison_id'}))
         self.assertTrue((vault/'History.md').exists());self.assertEqual(len(list((vault/'files').rglob('*.md'))),8)
         plain=self.root/'plain';subprocess.run([str(CLI),'export',str(self.root/'b'),'--output',str(plain)],check=True,capture_output=True)
-        self.assertEqual(json.loads((plain/'dependencies.json').read_bytes())['edges'],json.loads((vault/'dependencies.json').read_bytes())['edges'])
+        projection = json.loads((vault/'dependencies.json').read_bytes())
+        self.assertEqual(projection['snapshot_fingerprint'], artifact['after_snapshot'])
+        self.assertEqual(projection['parameters'], artifact['compared_projection'][1])
+        self.assertEqual(json.loads((plain/'dependencies.json').read_bytes())['edges'], projection['edges'])
     def test_deterministic_and_evidence(self):
         self.drop('reverse');self.bundles();cmd=[str(CLI),'compare',str(self.root/'a'),str(self.root/'b'),'--detail','evidence','--format','json']
         outputs=[subprocess.check_output(cmd,env=os.environ|{'PYTHONHASHSEED':str(i)}) for i in (2,7)]

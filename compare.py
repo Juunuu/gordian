@@ -81,15 +81,29 @@ def compatibility(a,b,cm,requested,after_requested=None):
     degraded = ('degraded_static' in (x['status'], y['status']) or
                 x['status'] != y['status'] or
                 sorted(x['omitted_units'], key=canonical) != sorted(y['omitted_units'], key=canonical))
-    warning = (degraded or x['diagnostics'] != y['diagnostics'] or
-               any(x['coverage'].get(k, 0) != y['coverage'].get(k, 0)
-                   for k in ('reference_sites_unresolved', 'resolution_unresolved',
-                             'destination_without_source', 'origin_without_source')))
+    left_unresolved = unresolved_origins(a)
+    right_unresolved = unresolved_origins(b)
+    unresolved_count_changed = x['coverage'].get('resolution_unresolved', 0) != y['coverage'].get('resolution_unresolved', 0)
+    unresolved_totals_match = all(
+        sum(origins.values()) == ev.snapshot['coverage'].get('resolution_unresolved', 0)
+        for ev, origins in ((a, left_unresolved), (b, right_unresolved))
+    )
+    candidate_unscoped = any(not file or not context for file, context, _ in right_unresolved)
+    global_warning = (degraded or x['diagnostics'] != y['diagnostics'] or
+                      any(x['coverage'].get(k, 0) != y['coverage'].get(k, 0)
+                          for k in ('reference_sites_unresolved', 'destination_without_source', 'origin_without_source')) or
+                      candidate_unscoped or (unresolved_count_changed and not unresolved_totals_match))
+    warning = global_warning or unresolved_count_changed
     if warning: issues.append('Coverage or diagnostics changed; missing observations are not verified removals.')
     status='incompatible' if incompatible else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or uncertain else 'equivalent-observed-configuration'
     return selected,dict(status=status,selection_changes=changed,excluded_before=excluded[0],excluded_after=excluded[1],
-        incompatible_fields=incompatible,coverage_warning=warning,degraded_capture=degraded,limitations=issues,
-        before={k:(sorted(x[k],key=canonical) if k=='omitted_units' else x[k]) for k in ('status','coverage','diagnostics','omitted_units')},after={k:(sorted(y[k],key=canonical) if k=='omitted_units' else y[k]) for k in ('status','coverage','diagnostics','omitted_units')})
+        incompatible_fields=incompatible,coverage_warning=warning,global_coverage_warning=global_warning,degraded_capture=degraded,limitations=issues,
+        before={k:(sorted(x[k],key=canonical) if k=='omitted_units' else x[k]) for k in ('status','coverage','diagnostics','omitted_units')},after={k:(sorted(y[k],key=canonical) if k=='omitted_units' else y[k]) for k in ('status','coverage','diagnostics','omitted_units')}), right_unresolved
+
+
+def unresolved_origins(ev):
+    return Counter((r['from_file'], r['context'], r['kind'])
+                   for r in ev.snapshot['relationships'] if r['resolution'] == 'unresolved')
 
 
 def inventory(a,b,fm,amb):
@@ -131,7 +145,7 @@ def entities_correspond(a,b,fm,cm):
     return unique_pairs(a.entities,b.entities,lambda e:key(e,a,0),lambda e:key(e,b,1))
 
 
-def pair_changes(a,b,ga,gb,fm,cm,compat,ma,mb,sides=None):
+def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None):
     reverse={j:i for i,j in fm.items()}; cr={j:i for i,j in cm.items()}
     def normalize(p,side):return tuple(('before',i) if side==0 else ('before',reverse[i]) if i in reverse else ('after',i) for i in p)
     def collect(g,m,side):
@@ -164,7 +178,11 @@ def pair_changes(a,b,ga,gb,fm,cm,compat,ma,mb,sides=None):
                              after=dict(files=[v['source'], v['target']])))
             continue
         flags=[]
-        if compat['coverage_warning']: flags.append('global coverage changed')
+        if compat['global_coverage_warning']:
+            flags.append('global coverage changed')
+        elif u and any(count > cv[key] and (fm.get(u['source']), cm[key[2]], key[0]) in unresolved
+                       for key, count in cu.items()):
+            flags.append('candidate origin has unresolved observations of this kind')
         if any(side=='after' or i not in fm for side,i in p):flags.append('endpoint correspondence unavailable')
         for side,i in p:
             if side!='before' or i not in fm:continue
@@ -236,7 +254,7 @@ def compare(before,after,*,lens=None,contexts=None,kinds=None,files=(),community
     else:params,_,_=selection(sa,lens or 'combined',contexts,kinds)
     if after_analysis:validate_analysis(sb,b.paths,after_analysis)
     if level is not None:require(0<=level<len(before_analysis['levels']),'Invalid baseline partition level')
-    selected,compat=compatibility(a,b,cm,params['contexts'])
+    selected,compat,unresolved=compatibility(a,b,cm,params['contexts'])
     ga=project(sa,params['lens'],list(selected),params['kinds'],evidence=a); gb=project(sb,params['lens'],list(selected.values()),params['kinds'],evidence=b)
     xa,xb=prepare(sa,ga,a.paths,a),prepare(sb,gb,b.paths,b)
     wa,wb=set(ga['nodes']),set(gb['nodes']); sides=None; sc=None
@@ -252,7 +270,7 @@ def compare(before,after,*,lens=None,contexts=None,kinds=None,files=(),community
     scoped=[r for r in inv if (r['before'] and r['before']['id'] in ma) or (r['after'] and r['after']['id'] in mb)]
     semantic=bool(selected)
     require(not rediscover or before_analysis is not None,'Rediscovery requires baseline analysis')
-    pairs=pair_changes(a,b,ga,gb,fm,selected,compat,ma,mb,sides) if semantic else []
+    pairs=pair_changes(a,b,ga,gb,fm,selected,compat,unresolved,ma,mb,sides) if semantic else []
     em,eamb=entities_correspond(a,b,fm,selected)
     entity=entity_changes(a,b,em,selected,params,ma,mb,sides) if semantic else None
     def measure(ix,ev,m):
@@ -276,7 +294,7 @@ def compare(before,after,*,lens=None,contexts=None,kinds=None,files=(),community
     workspace = both(wa, wb)
     fixed = both(ma, mb) if sc else workspace
     result=dict(schema=1,before_snapshot=fingerprint(sa),after_snapshot=fingerprint(sb),provenance=[sa.get('provenance'),sb.get('provenance')],capture_selection=[sa['selection'],sb['selection']],projection=params,compared_projection=[ga['parameters'],gb['parameters']],compatibility=compat,context_correspondence=context_info,file_correspondence=fm,file_ambiguities=amb,entity_correspondence=em,entity_ambiguities=eamb,entity_changes=entity,entity_unmatched=dict(before=sorted(a.entities.keys()-em.keys()),after=sorted(b.entities.keys()-set(em.values()))),
-        scope=dict(kind=sc['kind'] if sc else 'workspace',id=sc['id'] if sc else None,before=sorted(ma),after=sorted(mb),origins=sc['origins'] if sc else [],unmatched_before=sorted(ma-fm.keys())),inventory=inv,scope_inventory_counts=dict(Counter(r['status'] for r in scoped)),dependencies=pairs,status_changes=status_changes,measurements=fixed,workspace=workspace,outside_scope=both(wa-ma,wb-mb),analysis_ids=[digest(before_analysis) if before_analysis else None,digest(after_analysis) if after_analysis else None],audit_id=digest(before_audit) if before_audit else None,community_evolution=None,seam_evolution=None,evolving_islands=None)
+        scope=dict(kind=sc['kind'] if sc else 'workspace',id=sc['id'] if sc else None,level=sc['level'] if sc else level,before=sorted(ma),after=sorted(mb),origins=sc['origins'] if sc else [],unmatched_before=sorted(ma-fm.keys())),inventory=inv,scope_inventory_counts=dict(Counter(r['status'] for r in scoped)),dependencies=pairs,status_changes=status_changes,measurements=fixed,workspace=workspace,outside_scope=both(wa-ma,wb-mb),analysis_ids=[digest(before_analysis) if before_analysis else None,digest(after_analysis) if after_analysis else None],audit_id=digest(before_audit) if before_audit else None,community_evolution=None,seam_evolution=None,evolving_islands=None)
     if sides and semantic:
         def boundary(ix,lr):
             l,r=lr; p=[p for p in ix['edges'] if (p[0] in l and p[1] in r) or (p[1] in l and p[0] in r)]
@@ -340,7 +358,7 @@ def compare(before,after,*,lens=None,contexts=None,kinds=None,files=(),community
         eg0=project(sa,mp['lens'],list(selected),mp['kinds'],evidence=a)
         eg1=project(sb,mp['lens'],list(selected.values()),mp['kinds'],evidence=b)
         ex0,ex1=prepare(sa,eg0,a.paths,a),prepare(sb,eg1,b.paths,b)
-        result['enrichment']=dict(projection=[eg0['parameters'],eg1['parameters']],measurements=dict(before=measurements(ex0,a,ma),after=measurements(ex1,b,mb)),dependencies=pair_changes(a,b,eg0,eg1,fm,selected,compat,ma,mb,sides))
+        result['enrichment']=dict(projection=[eg0['parameters'],eg1['parameters']],measurements=dict(before=measurements(ex0,a,ma),after=measurements(ex1,b,mb)),dependencies=pair_changes(a,b,eg0,eg1,fm,selected,compat,unresolved,ma,mb,sides))
         if sides:result['enrichment']['boundary']=dict(before=boundary(ex0,sides[0]),after=boundary(ex1,sides[1]))
     pa=(sa.get('provenance') or {}).get('inputs'); pb=(sb.get('provenance') or {}).get('inputs')
     result['input_changes']=None if pa is None or pb is None else dict(added=sorted(pb.keys()-pa.keys()),removed=sorted(pa.keys()-pb.keys()),modified=sorted(k for k in pa.keys()&pb.keys() if pa[k]!=pb[k]))

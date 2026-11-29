@@ -402,7 +402,23 @@ def fingerprint(snapshot):
     value['files'] = [dict(row,active_contexts=sorted(row['active_contexts'])) for row in value['files']]
     for key in ('file_coverage', 'diagnostic_sites', 'omitted_units'):
         value[key] = sorted(snapshot[key], key=canonical)
-    return digest(value)
+    # Keep the canonical JSON byte stream while avoiding a full serialized copy.
+    h = hashlib.sha256(b'{')
+    for index, (key, entry) in enumerate(sorted(value.items())):
+        if index:
+            h.update(b',')
+        h.update(canonical(key).encode('utf-8') + b':')
+        if isinstance(entry, list):
+            h.update(b'[')
+            for offset, row in enumerate(entry):
+                if offset:
+                    h.update(b',')
+                h.update(canonical(row).encode('utf-8'))
+            h.update(b']')
+        else:
+            h.update(canonical(entry).encode('utf-8'))
+    h.update(b'}')
+    return h.hexdigest()
 
 
 def load_bundle(directory):
