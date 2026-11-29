@@ -281,6 +281,44 @@ def run_context(a):
     else: sys.stdout.buffer.write(data)
 
 
+def run_compare(a):
+    from compare import compare, briefing
+    before,after=load_bundle(a.before),load_bundle(a.after)
+    require(not a.before_audit or a.before_audit.is_file(),'Baseline audit missing')
+    require(a.detail!='complete' or a.output is not None,'Complete comparison requires --output')
+    require(a.detail!='complete' or (a.max_bytes is None and a.related_file is None),'Complete comparison is unbounded and unfiltered')
+    require(not a.related_file or a.detail=='evidence','--related-file requires evidence mode')
+    require(not a.vault or not (a.file or a.community or a.seam or a.island),'Historical vault requires a whole-workspace comparison')
+    result=compare(before,after,lens=a.lens,contexts=a.context,kinds=a.kind,files=a.file or (),community=a.community,seam=a.seam,island=a.island,
+                   before_analysis=read_analysis(a.before_analysis) if a.before_analysis else None,
+                   after_analysis=read_analysis(a.after_analysis) if a.after_analysis else None,
+                   before_audit=read_analysis(a.before_audit) if a.before_audit else None,level=a.level,rediscover=a.rediscover)
+    budget=a.max_bytes if a.max_bytes is not None else 8192 if a.detail=='evidence' else 2048 if result['scope']['kind']=='file' else 4096
+    data=(json.dumps(result,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n').encode() if a.detail=='complete' else briefing(result,before,after,detail=a.detail,format=a.format,budget=budget,related=a.related_file)
+    def destination(path):
+        dest=path.resolve()
+        require(all(not dest.is_relative_to((root/'sources').resolve()) for root in (a.before,a.after)),'Output must be outside captured sources')
+        require(not dest.exists(),'Output already exists: '+str(dest))
+        return dest
+    dest=destination(a.output) if a.output else None
+    vault=destination(a.vault) if a.vault else None
+    if vault:
+        require(dest is None or (dest!=vault and not dest.is_relative_to(vault) and not vault.is_relative_to(dest)),'Outputs must be separate')
+        require(result['compatibility']['status'] not in ('incompatible','not-comparable'),'Historical vault requires comparable observations')
+        graph=project(after[0],**result['compared_projection'][1])
+        vault.parent.mkdir(parents=True,exist_ok=True)
+        staging=Path(tempfile.mkdtemp(prefix='.gordian-history-',dir=vault.parent))
+        try:
+            write_vault(staging/'vault',after[0],graph,after[1],comparison=result)
+            require(not vault.exists(),'Vault destination appeared during export')
+            (staging/'vault').rename(vault)
+        finally:shutil.rmtree(staging)
+    if dest:
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with dest.open('xb') as f:f.write(data)
+    else:sys.stdout.buffer.write(data)
+
+
 def add_projection_options(parser):
     parser.add_argument('--lens',choices=tuple(LENSES),help='Relationship lens (default: combined)')
     parser.add_argument('--context',action='append',help='Originating compilation context ID; repeatable')
@@ -328,6 +366,13 @@ def main():
     q.add_argument('--detail',choices=('briefing','evidence','complete'),default='briefing')
     q.add_argument('--format',choices=('markdown','json'),default='markdown');q.add_argument('--max-bytes',type=int)
     q.add_argument('--include-source',action='store_true');q.add_argument('--supporting-source',action='store_true');q.add_argument('--output',type=Path)
+    h=sub.add_parser('compare',help='Compare independently verified historical snapshots')
+    h.add_argument('before',type=Path);h.add_argument('after',type=Path)
+    add_projection_options(h)
+    scopes=h.add_mutually_exclusive_group();scopes.add_argument('--file',action='append');scopes.add_argument('--community');scopes.add_argument('--seam');scopes.add_argument('--island')
+    h.add_argument('--before-analysis',type=Path);h.add_argument('--after-analysis',type=Path);h.add_argument('--before-audit',type=Path);h.add_argument('--level',type=int)
+    h.add_argument('--rediscover',action='store_true');h.add_argument('--related-file')
+    h.add_argument('--detail',choices=('briefing','evidence','complete'),default='briefing');h.add_argument('--format',choices=('markdown','json'),default='markdown');h.add_argument('--max-bytes',type=int);h.add_argument('--output',type=Path);h.add_argument('--vault',type=Path)
     a=p.parse_args()
     try:
         if a.command=='extract': extract(a)
@@ -335,6 +380,7 @@ def main():
         elif a.command=='analyse': run_analysis(a)
         elif a.command=='audit': run_audit(a)
         elif a.command=='context': run_context(a)
+        elif a.command=='compare': run_compare(a)
         elif a.command=='contexts':
             snapshot,_=load_bundle(a.snapshot)
             for c in sorted(snapshot['contexts'],key=lambda c:c['id']): print(c['id'],context_label(c))

@@ -13,3 +13,11 @@ Gordian makes architectural complexity visible. It must not become an example of
 - Use ordinary functions/modules. Avoid databases, incremental caches, services, plugins, LLMs and speculative infrastructure. Verification and export never need the semantic engine. Ordinary snapshot and structural analysis verification/export do not need NetworkX; audit verification/export does.
 - Trust gates and private compiler traces are mandatory. Do not expose compiler environments; protect captured source. Do not mutate the canonical bundle during analysis/export. Keep upstream licensing intact.
 - Validate final invariants with small independent graph oracles, pinned locked native builds, formatting, strict Clippy on owned Rust code, native semantic witnesses and representative Bawi runs. Never weaken a witness to obtain a pass. Report executed checks and explicitly distinguish NOT RUN from PASS.
+
+## Historical comparisons (P4)
+
+- `compare.py` owns transient historical correspondence and change inventories; it must not introduce a second semantic authority, graph engine, source parser or arbitrary historical identity. Match actual origin contexts before selecting occurrences. Preserve configuration, coverage and dependency differences; withhold conclusions when observations are incompatible.
+- Match file paths before unique captured-content relocation candidates. Preserve ambiguity. Entity comparisons require captured definition and unique qualified correspondence; span offsets are not historical identity. Compare directed pairs and grouped evidence, not raw occurrence ID churn.
+- Fixed baseline membership and independently rediscovered candidate membership answer different questions. Reuse `measure`, `analysis` and `audit`; keep discovery separate from enrichment. Compare outside-scope and whole-workspace measurements without quality scoring. Do not invent historical seeds or forced community identities.
+- Historical briefings share `context.render` byte enforcement and `context.grouped` evidence presentation. Complete comparison goes to an explicit fresh artifact. Vault history is plain text/tags over one actual candidate projection; never manufacture historical links.
+- A passing Python historical oracle does not establish native Rust semantic correctness. Record exact observed validation and outstanding native/Bawi/Obsidian acceptance.

@@ -2,7 +2,7 @@
 
 **Cut through complexity.**
 
-Gordian is a deterministic, local-first architectural analysis tool for Rust workspaces. Cargo observes the actual compilation units; pinned rust-analyzer HIR resolves static relationships. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
+Gordian is a deterministic, local-first architectural analysis tool for Rust workspaces. Cargo observes the actual compilation units; pinned rust-analyzer HIR resolves static relationships. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
 
 ## Install (native extraction: Linux x86-64 / WSL)
 
@@ -18,7 +18,49 @@ bash build.sh
 bash test.sh
 ```
 
-`build.sh` restores executable permissions automatically, including the Cargo wrapper. For a manually extracted ZIP or an offline-only installation, run `chmod +x gordian rustc_capture.py build.sh test.sh` from the Gordian directory. Alternatively invoke `python3 gordian` or `bash test.sh` directly. Build products live in `.build/`. Set `GORDIAN_BUILD_JOBS` to control build concurrency (default five). NetworkX 3.6.1 is the **only** third-party Python runtime dependency. It is loaded for partitioning and audit topology/verification. Ordinary snapshots and structural analysis verification/export require neither NetworkX nor the semantic engine. Audit verification/export requires NetworkX, but never Cargo, rustup or HIR. For analysis-only installations skip `build.sh`; run `python gordian ...` directly, including on filesystems that do not preserve executable bits. `bash test.sh --python-only` runs the portable suite after the analysis dependency is installed. This is the P3.1 review candidate; native acceptance remains outstanding (see `VALIDATION.md`).
+`build.sh` restores executable permissions automatically, including the Cargo wrapper. For a manually extracted ZIP or an offline-only installation, run `chmod +x gordian rustc_capture.py build.sh test.sh` from the Gordian directory. Alternatively invoke `python3 gordian` or `bash test.sh` directly. Build products live in `.build/`. Set `GORDIAN_BUILD_JOBS` to control build concurrency (default five). NetworkX 3.6.1 is the **only** third-party Python runtime dependency. It is loaded for partitioning and audit topology/verification. Ordinary snapshots and structural analysis verification/export require neither NetworkX nor the semantic engine. Audit verification/export requires NetworkX, but never Cargo, rustup or HIR. For analysis-only installations skip `build.sh`; run `python gordian ...` directly, including on filesystems that do not preserve executable bits. `bash test.sh --python-only` runs the portable suite after the analysis dependency is installed. This is the P4 review candidate; native acceptance remains outstanding (see `VALIDATION.md`).
+
+## P4: architectural evolution
+
+Compare two independently verified schema-2 snapshot bundles without reading the live checkout or invoking Cargo. Ordinary comparisons do not require NetworkX. Use equivalent extraction settings where practical, retain the original bundles, and keep each capture outside the source tree.
+
+```bash
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens behaviour
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --file crates/bawi/src/traffic/path/pacing.rs
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --file crates/bawi/src/traffic/path/pacing.rs --detail evidence --max-bytes 8192
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens combined --detail complete --output ~/maps/bawi-comparison.json
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens behaviour --vault ~/maps/bawi-history
+```
+
+- The default briefing is Markdown, 2048 UTF-8 bytes for a single file and 4096 otherwise; evidence defaults to 8192 bytes. `--format json` uses the same budget and omission accounting. `--related-file PATH` narrows evidence mode. Use complete mode with a fresh output file for the unbounded structured comparison and canonical evidence references. Complete output does not embed source. A mandatory header that cannot fit causes an explicit error.
+- `--file` is repeatable and selects **baseline** files. Fixed membership maps to corresponding candidate files; candidate-only files are visible in whole-workspace inventory, and `--related-file` can target them. Scope measurement is distinct from the complement and the entire workspace. Source sums are sums of captured bytes and lines; unavailable-file counts qualify those sums, and source deltas are withheld when unavailable members prevent comparison. Relative changes are ratios, not percentages; undefined denominators are null.
+- Matching uses same logical paths first, then uniquely equal captured hashes among unmatched non-generated workspace files. A relocation candidate is not Git rename proof. Generated paths and external dependencies are not inferred relocations. Ambiguous matches are retained rather than guessed.
+- Originating contexts are matched by exact canonical ID or unique equivalent target/package/root/configuration descriptors, ignoring dependency identity changes for that configuration comparison. Actual records are selected in corresponding contexts. Dependency changes and unmatched contexts are reported separately. Engine revision, toolchain and platform mismatches withhold semantic comparisons; source inventories remain available. Schema 2 does not record a local extractor binary identity or the full environment; capture compatibility therefore means observed configuration, not proof of semantic completeness.
+- Directed file-pair and per-kind/context/resolution compositions compare actual selected relationships, not raw occurrence ID equality. Span changes alone do not create pair changes. Coverage degradation, changed membership and uncertain endpoints qualify missing observations as no longer observed. Entity groups require unique captured file/module/name/kind correspondence in matched contexts; associated-item ownership and expansion continuity are not inferred. Equal counts are not equivalence.
+
+### Fixed versus evolving investigations
+
+```bash
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after \
+  --before-analysis ~/maps/bawi-before/analysis-behaviour.json \
+  --after-analysis ~/maps/bawi-after/analysis-behaviour.json
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after \
+  --before-analysis ~/maps/bawi-before/analysis-behaviour.json \
+  --before-audit ~/maps/bawi-before/audit-community.json --island ISLAND_ID
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after \
+  --before-audit ~/maps/bawi-before/audit-file.json --island ISLAND_ID --rediscover \
+  --detail complete --output ~/maps/island-comparison.json
+```
+
+`--community`, `--seam` and `--island` accept exact baseline IDs or unambiguous tags. `--level` selects the baseline partition level. Analysis/audit inputs are validated against their original snapshots. A baseline analysis owns the discovery lens and selection; do not mix it with manual projection options. When an audit contains a different measurement lens, its corresponding-context enrichment is reported separately, not used to replace discovery relationships. Fixed seam boundaries use the full baseline community sides; the seam's primary endpoint scope remains separately measured.
+
+Supplying candidate analysis compares independent partitions only when configuration and mapped contexts agree. `--rediscover` can generate the candidate analysis with the original settings. Community and seam overlaps are descriptive many-to-many membership/edge transitions, not historical identities or proof of modularisation. Island rediscovery reuses the original policy and budget; file seeds require correspondence, community selection reports overlapping candidates, and a seam-seeded rerun requires uniquely corresponding complete sides. Missing seeds, excluded baseline contexts, degraded captures, or incompatible partitions can withhold rediscovery. Changes in aggregate coverage or diagnostic counts qualify partition overlap and missing observations.
+
+### History vault and artifacts
+
+`compare --vault DIRECTORY` creates a new native Obsidian vault for the candidate's actual common-context projection. Source notes carry `gordian/change/…` tags and plain-text historical changes. `History.md` and `comparison.json` contain the historical inventory; removed files do not become current graph nodes. No historical relationship becomes a wiki link. Use the ordinary `export` command for the full candidate projection or grouped analysis presentation.
+
+Comparison schema **1** is a derived, reproducible artifact with both snapshot fingerprints, provenance, selected context pairs, scope identities/membership, parameters, analysis/audit digests, correspondence, source/relationship changes, measurements and canonical evidence IDs. Its comparison digest binds the serialized facts. Regenerate from the actual snapshots and options for independent verification; P4 does not accept externally supplied comparison artifacts as semantic authority. Snapshot and graph schema 2, analysis and audit schema 3 remain unchanged. No migration or recapture is needed for valid P3.1 bundles. Retained pairs refer to their directed endpoints in each recorded projection. Changed pairs also carry their originating evidence IDs. Use the compact briefing for budgeted retrieval. See `VALIDATION.md` for measured results and limits.
 
 ## Workflow
 

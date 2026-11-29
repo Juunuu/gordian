@@ -332,7 +332,7 @@ def markdown_header(meta, heading):
     return '\n'.join(lines)+'\n\n'
 
 
-def render(meta, entries, total, *, format='markdown', budget=4096, heading='# Gordian context'):
+def render(meta, entries, total, *, format='markdown', budget=4096, heading='# Gordian context', markdown_entry=None):
     """Atomic entries; actual serialized bytes, including final omission accounting."""
     require(budget is None or type(budget) is int and budget>0,'Byte budget must be positive')
     head=('{"metadata":'+compact(meta)+',"entries":[' if format=='json' else markdown_header(meta,heading))
@@ -362,7 +362,7 @@ def render(meta, entries, total, *, format='markdown', budget=4096, heading='# G
         account(entry,count,length,lines,-1);omitted[entry['type']]+=1
     for entry,count,mandatory in entries:
         t=entry['type'];seen[t]+=1
-        part=compact({k:v for k,v in entry.items() if k!='_pair'}) if format=='json' else entry_md(entry,meta['primary'][0] if len(meta.get('primary',[]))==1 else None,meta.get('aliases'),meta)
+        part=compact({k:v for k,v in entry.items() if k!='_pair'}) if format=='json' else markdown_entry(entry) if markdown_entry else entry_md(entry,meta['primary'][0] if len(meta.get('primary',[]))==1 else None,meta.get('aliases'),meta)
         length=len(part.encode())+(1 if format=='json' and parts else 0)
         lines=entry['lines'][1]-entry['lines'][0]+1 if t=='source' and entry['source'] else 0
         account(entry,count,length,lines,1)

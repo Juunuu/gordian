@@ -1,3 +1,192 @@
+# Gordian P4 local acceptance
+
+## Integration and gates
+
+The review ZIP passed CRC checks. Its SHA-256 was `72582ece73f4c0bee77df263e359ff6bd22698f1d18299020c002e60c7b7be1a`. The existing source directory had no Git metadata. Its P3.1 content was recorded at `7ef0d03` on `p4-acceptance` before integration. Comparing the distribution with that tree found no superseded files to remove. The virtual environment and native build products were retained.
+
+| Check | Result |
+|---|---|
+| Supplied combined Python suite | PASS, 67 tests in 3.429 s |
+| Final `bash test.sh --python-only` | PASS, 69 tests in 2.948 s |
+| Final `RUSTUP_TOOLCHAIN=1.99.0 bash test.sh` | PASS, 69 Python tests and structural, original, extended and compilation-context HIR witnesses. Structural repeat, independent vault export, four lenses, audit and context also passed. |
+| Pinned upstream checksum and Rust revision | PASS, upstream archive checksum and Rust 1.99.0 commit `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4` |
+| New native release build | NOT RUN. Reused the installed extractor. Its SHA-256 matched the Cargo release artifact (`db6d4963f0178b9ceab9902c49d94b844f41720aa8600bd409bb501b45d34242`). Cargo dep-info points to the pinned upstream source and owned engine. The archive, lockfile, owned Rust and patches were byte-identical to the local baseline. Original build invocation was unavailable. |
+| `cargo fmt --package gordian -- --check` in patched pinned workspace | FAIL. Inherited formatting differences in the unchanged owned Rust source. |
+| `cargo clippy --offline --locked --release -p gordian --no-deps -j 5 -- -D warnings` | FAIL. Ten inherited diagnostics in unchanged Rust, including disallowed standard collections, a needless borrow and a collapsible conditional. |
+| Extraction and verification without NetworkX | PASS in a clean temporary venv |
+| Bawi workspace and file comparison without NetworkX, Cargo or rust-analyzer on PATH | PASS using the clean venv and a Python-only PATH |
+| Hash-seed determinism | PASS. Real Behaviour complete JSON and evidence Markdown matched byte-for-byte with seeds 1 and 317. Synthetic fixtures also check enumeration order, dependency-derived context identity changes, relocation and ambiguity. |
+| Historical vault file graph | PASS. Independently recomputed all 1,381 candidate directed pairs and checked every source note's outgoing wiki links, 348 current notes, status and role metadata, and graph filter. |
+| Native Obsidian visual | PASS. Native Windows Obsidian 1.12.7 displayed the graph, History and connection source properties from an isolated local vault copy. Opening the WSL UNC location directly failed in the application with EISDIR. Screenshots are retained with the acceptance artifacts. |
+
+The comparison reuses canonical evidence, the one projection, scope measurement, partition and audit discovery, and the shared renderer. Retained pair evidence is recovered from each recorded projection and pair. Emitting each side's unchanged composition and occurrence ID lists added 4.06 MB to the synthetic artifact and 2.45 MB to the Bawi Behaviour artifact. Unchanged file and entity inventories still contribute to complete size. Both verified snapshots remain in memory and even a single-file CLI comparison loads both bundles.
+
+Aggregate coverage differences formerly prevented all rediscovery and were checked asymmetrically. Both sides now contribute to the warning. Stable capture status with count changes permits explicitly qualified partition overlap. Degraded captures still withhold evolution, including when the candidate analysis is supplied. Missing pair observations remain qualified. Seam entity evidence now uses the same crossing filter as contextual retrieval. Activity rows retain selected context membership and isolation changes. Briefings omit workspace-only zero boundary metrics and alternate pair directions and change statuses. Two focused Python regressions cover rediscovery under changed coverage and retained projection references.
+
+## Bawi capture and comparison
+
+Baseline `f3af910c4a3cc65eacd27096bd2e2a752e602381`, “Read recovery worker state in one consistent snapshot.” Candidate `5408d7db189bc7b8ea2c3d1807c542da834482bd`, “Fold the connection controller into the per-peer transport records.” This adjacent refactor changed 26 Rust files with no manifest, lockfile or toolchain changes. The smaller responsibility transfer provides a more direct witness than BAW-125 Stage E, which changes worker scheduling, handoffs, crypto and socket I/O across 36 files.
+
+Both isolated captures used one pinned engine, Rust 1.99.0, Linux x86-64, workspace defaults, offline locked Cargo and no test-target capture. All 72 canonical context records matched exactly, with zero added, removed, changed or excluded contexts and no dependency topology change. Each snapshot independently verified. The independent checker compared every captured workspace file byte-for-byte against its Git revision. Fingerprints were `ab6a8de72c4011f1c05d3f6288237cc1e108188ce5bff437eb55ecb4fab0d334` and `d5d6e90c6764291bb939a5974e93343906e4f2ded361f2609f345c51c2ab3a22`.
+
+Both captures are `partial_static`, with no omitted units, macro errors or unresolved reference sites. Definition diagnostics decreased 207 → 206, lowering and semantic diagnostics stayed at 42 and 5, and unresolved relationships increased 552 → 553. The comparison reports partial comparability and marks missing pair observations as no longer observed. An active new implementation file and an inactive new test file account for the inventory/activity difference. Existing file activity classification and context membership were unchanged.
+
+| Observation | Baseline → candidate |
+|---|---|
+| Captured source | 346 → 348 files, 24 modified, 2 added, 0 removed or relocated |
+| Physical source lines and bytes | 144,178 → 144,083 lines. 5,252,389 → 5,247,735 bytes. |
+| Behaviour directed pairs | 1,372 → 1,381. 1,338 retained, 23 composition changes, 20 observed additions, 11 no longer observed. |
+| Combined directed pairs | 2,468 → 2,478. 2,425 retained, 32 composition changes, 21 observed additions, 11 no longer observed. |
+| Behaviour relationship composition | 1,389 → 1,391 calls. 5,593 → 5,579 field references. 4,208 → 4,209 methods. 53 function item values on both sides. |
+
+Independent canonical scans reproduced both lenses, pair composition, and all changed pair evidence IDs. The unchanged crypto `datagram.rs` received two calls to `generate_attempt_id` from `connection.rs` at baseline (evidence prefixes `425753a8c85e`, `ed6752897f77`). The candidate has two calls from new `attempt_authority.rs` (prefixes `64302eb24864`, `83700b31421d`). The Git diff and captured owning functions corroborate the transfer. A Behaviour pair from `commands.rs` to `sessions/lifecycle.rs` retained its composition despite origin span and ID movement. The comparison reports 7,207 qualified entity correspondences, 763 ambiguity groups and 9 changed corresponding entity groups. These report grouped observations only. The two sides' similarly purposed attempt helpers have no inferred historical entity match.
+
+File exercises covered substantially changed `connection.rs`, unchanged `paths.rs` with new and changed incoming references, newly added `attempt_authority.rs` via `--related-file`, and edited `secure_engine/handle.rs` with no changed Behaviour pair. The 4 KiB JSON `connection.rs` evidence showed ten pair summaries and zero detailed records. Narrowing to `datagram.rs` returned both baseline call groups in 2.2 KiB. `paths.rs` returned three detailed records in 3,515 bytes. Candidate-only file selection remains a related-file query rather than a baseline-fixed scope.
+
+## Fixed scopes, rediscovery and displacement
+
+The Behaviour partition used unweighted Louvain (NetworkX 3.6.1, resolution 1.0, seed 0) and the audit was seeded at `secure_engine/peer_transport.rs` with a 1,500-line budget. The independent checker verified original and candidate fixed membership, source size, directed internal and boundary counts, external files, reciprocity, cohesion, conductance and concentration across the fixed scope, complement and workspace. Undefined whole-workspace conductance and concentration remained null.
+
+| Fixed scope | Members | Lines | Bytes | Internal | Incoming | Outgoing | External files | Reciprocal | Cohesion | Conductance | Boundary concentration |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Peer transport community | 62 | 23,877 → 23,268 | 910,282 → 886,263 | 343 → 335 | 51 → 56 | 43 → 55 | 37 → 38 | 5 → 5 | .0907 → .0886 | .1221 → .1440 | .1064 → .0991 |
+| Adjacent seam endpoint scope | 63 | 28,643 → 28,640 | 1,086,136 → 1,086,000 | 383 → 383 | 198 → 201 | 198 → 199 | 89 → 90 | 31 → 31 | .0981 → .0981 | .3345 → .3369 | .0833 → .0825 |
+| Peer transport island | 7 | 1,497 → 1,589 | 58,160 → 61,970 | 16 → 16 | 42 → 43 | 41 → 44 | 27 → 28 | 2 → 2 | .3810 → .3810 | .7321 → .7414 | .2410 → .2184 |
+
+The fixed seam had 76 crossing pairs on both sides. Evolving seam overlap was independently checked from directed pairs. At the coarsest level, 22 community overlaps included three baseline communities spanning multiple candidate communities and three candidate communities receiving members from multiple baseline communities. The selected baseline community contributed 59 and 3 members to two candidate communities. The island rediscovered with the same seed and budget, yielding 8 files and 1,384 lines, with 5 fixed-member overlaps and 26 omitted adjacent candidates. Its reported Combined measurement was 18 internal, 67 incoming and 48 outgoing pairs. Its budget and membership are distinct from the fixed Behaviour measurements.
+
+The 62-file community lost 609 lines and 8 internal pairs. Its complement gained 514 lines with internal pairs stable at 935. The community cut gained 17 directed pairs, and the workspace gained 9. The smaller `connection.rs` (754 → 56 lines) and the moved calls support consolidation of attempt authority in the peer subsystem, alongside more coupling across this particular baseline boundary. The smaller rediscovered investigation makes the work easier to scope. The evidence does not establish greater subsystem independence or runtime equivalence.
+
+## Context economy and execution costs
+
+Fresh CLI bytes, including the final newline. All outputs decoded as UTF-8, the JSON parsed, pair and record omission totals reconciled, and source reproduction was zero. Markdown includes multibyte arrows. A 32-byte budget failed explicitly and wrote zero stdout bytes.
+
+| Ceiling | Markdown bytes / changed pairs shown | JSON bytes / changed pairs shown |
+|---|---:|---:|
+| 2 KiB | 2,039 / 4 of 54 | 1,927 / 2 of 54 |
+| 4 KiB | 4,057 / 17 of 54 | 3,907 / 10 of 54 |
+| 8 KiB | 8,111 / 41 of 54 | 7,998 / 26 of 54 |
+
+Metadata still takes much of 2 KiB. The 4 KiB briefing gives real change examples across statuses and clear scope and confidence bounds. Related-file retrieval provides depth when pair breadth consumes the evidence budget.
+
+| Measurement | Result |
+|---|---:|
+| Bawi captures, baseline / candidate | 29.28 / 26.26 s |
+| Both bundles loaded and verified in process | 4.06 s |
+| Behaviour comparison including correspondence and measurements | 2.96 s |
+| Candidate projection / Louvain and partition measurements | 0.053 / 0.807 s |
+| Markdown briefing / complete JSON serialization | 0.0022 / 0.0240 s |
+| Fresh Behaviour / Combined complete CLI | 6.49 / 6.36 s |
+| Fresh Behaviour / Combined peak resident memory | 635,776 / 640,472 KiB |
+| Bawi complete Behaviour / Combined bytes | 2,916,669 / 3,458,005 |
+| History vault command with rediscovery, time / peak RSS | 9.29 s / 651,148 KiB |
+| Synthetic load / compare / JSON briefing serialization / fresh CLI | 0.308 / 0.439 / 0.0041 / 0.783 s medians |
+| Synthetic peak process RSS / complete bytes | 146,184 KiB / 2,115,818 bytes |
+| Synthetic changed pairs | 235 detected. Markdown 22 shown in 4,022 bytes. JSON 14 in 4,070 bytes. |
+
+Wall/RSS observations are local samples, with some concurrent validation. The synthetic benchmark has 500 files and 10,400 → 9,984 records. It checks output economy separately from native HIR. Total agent token consumption was not measured.
+
+## Reproduction
+
+From this checkout with the pinned engine installed:
+
+```bash
+source .venv/bin/activate
+d=~/maps/gordian-p4-acceptance
+bash test.sh --python-only
+RUSTUP_TOOLCHAIN=1.99.0 bash test.sh
+python tests/benchmark_compare.py
+./gordian verify "$d/before"
+./gordian verify "$d/after"
+./gordian compare "$d/before" "$d/after" --lens behaviour
+./gordian compare "$d/before" "$d/after" --lens combined --detail complete --output "$d/combined-replay.json"
+./gordian compare "$d/before" "$d/after" --lens behaviour --file connection.rs --related-file datagram.rs --detail evidence --max-bytes 4096
+./gordian compare "$d/before" "$d/after" --before-analysis "$d/before-analysis.json"   --before-audit "$d/before-audit.json"   --island i-f93b0bf9d238166f19c021cc5cf07395cd63316ef06c1b200e7c842007738254   --rediscover --detail complete --output "$d/island-replay.json"
+./gordian compare "$d/before" "$d/after" --before-analysis "$d/before-analysis.json" --rediscover --vault "$d/history-replay"
+python "$d/check_bawi.py"
+```
+
+To recapture, create detached Bawi worktrees at the recorded hashes and run `RUSTUP_TOOLCHAIN=1.99.0 ./gordian extract WORKTREE --output FRESH_BUNDLE --trust-workspace --offline` once per revision. The retained directory has both canonical snapshots, complete lens and fixed/evolving scope JSON, bounded file and workspace examples, native logs, the independent checker and the history vault. Fresh output names are required. Schema 2 and static coverage still bound all conclusions.
+
+---
+
+## Acceptance decision
+
+PASS for the P4 architectural comparison workflow on the selected Bawi refactor. The responsibility transfer is observable from independently verified canonical evidence, and fixed-scope measurements expose the coupling increase that accompanies the source consolidation. The strict native hygiene gates remain FAIL on inherited Rust. A fresh pinned release build was NOT RUN. Full acceptance remains open on those gates.
+
+## Supplied P4 review record (before local acceptance)
+
+Input: `Gordian-P3.1-review(1).zip`, SHA-256 `c44325110b8e5d650ea1db0bc3181d4324ffca9312f4bfe28ff33d5d083a8625`. Source distribution, not a Git checkout. P4 adds historical comparison without changing the pinned extractor, canonical snapshot schema or analysis/audit schemas.
+
+## Implementation
+
+`compare.py` owns transient correspondence, inventories and comparison orchestration. It reuses `Evidence`, `graph.project`, `measure.prepare/scope`, `analysis.analyse/validate_analysis`, `audit.discover/validate_audit/seam_measure`, `roles.classify`, and context grouping and rendering. `context.render` has one optional Markdown-entry formatter, so P3.1 and P4 share the same exact serialized byte accounting. The existing vault exporter accepts a freshly computed historical comparison; the candidate projection alone defines current links. No new runtime dependency, persistent index, background process, parser, alternate graph or compatibility layer. Comparison schema 1 binds snapshot fingerprints, parameters and analysis/audit identities with a content digest. Existing schema-2 snapshots and schema-3 analysis/audit artifacts remain usable.
+
+Context IDs include dependencies; uniquely equivalent observed configuration can correspond despite dependency/version changes. Schema/engine/platform/toolchain incompatibility withholds semantics; unmatched contexts are excluded. Omitted units, diagnostics, coverage and membership qualify missing evidence. Full environment and local extractor binary identity are not captured. File relocation is unique exact-content correspondence (not Git intent); generated outputs and external sources are excluded from inferred relocation. Entity grouping is restricted to uniquely corresponding captured definitions, not occurrence continuity. Fixed scopes, candidate community overlap, fixed/evolving seam measures and optional island rediscovery preserve original policy and membership separately. Whole-workspace and outside-scope measures expose possible displacement without declaring architectural quality. Source sums are partial if captured bytes are unavailable.
+
+## Executed validation
+
+- PASS: original 47 Python regression tests (unchanged tests; first full run 24.766 s); an intermediate combined 63-test run passed in 26.922 s.
+- PASS: final P4-specific 20-test suite, 4.573 s. Fixtures cover identical/modified source, scope and complement measures, directed additions/removals/composition, context configuration/topology, target/schema mismatch, test-capture changes, degraded diagnostics, shifted entity spans, exact and ambiguous relocations, unavailable source, split/merge overlap, seam and audit scope, removed seed, foreign artifacts, byte budgets, evidence accounting, vault graph equality, hash-seed and enumeration determinism, and ordinary CLI without NetworkX.
+- PASS: Python compilation of changed modules; pinned upstream archive SHA-256 check.
+- NOT RUN: native Rust build, native Rust semantic witnesses, genuine Bawi before/after comparison, native Obsidian UI. No Rust toolchain/built engine or two Bawi snapshots were present in this environment. The synthetic fixtures are not HIR output. No native semantic or application compatibility claims follow from these checks.
+- The final combined invocation following the last P4 changes did not return a result before the tool deadline; the final 20-test P4 run and earlier complete runs are the recorded results unless a subsequent completed run is appended below.
+
+## Synthetic comparison benchmark
+
+`python3 tests/benchmark_compare.py`: 500 files, one synthetic context, 10,400 baseline records, 9,984 candidate records; 2,600 baseline directed pairs. Independently prescribed 104 removals and 131 composition changes, all 235 detected. Three trials; medians in seconds. No native extraction time is included.
+
+| Metric | Measured |
+|---|---:|
+| Load and verify both bundles | 0.38252 s |
+| Comparison | 0.59817 s |
+| JSON briefing serialization | 0.00474 s |
+| Fresh CLI | 1.63134 s |
+| Markdown briefing bytes | 4,013 |
+| JSON briefing bytes | 4,095 |
+| Complete artifact bytes | 6,179,721 |
+| Benchmark process peak RSS (KiB) | 229,676 |
+| Markdown changed pairs presented / omitted | 20 / 215 |
+| JSON changed pairs presented / omitted | 13 / 222 |
+
+Peak RSS is the benchmark process holding both snapshots and the complete comparison, not an isolated CLI memory measurement. The compact briefing deliberately omits most of 235 changed pairs; the complete artifact is roughly 6.18 MB because it retains canonical references for both sides, including retained pairs. No agent token-consumption claim. The synthetic workload has only one context and does not establish Bawi-scale costs.
+
+## Local acceptance
+
+```bash
+cd Gordian
+chmod +x gordian rustc_capture.py build.sh test.sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-analysis.txt
+bash test.sh --python-only
+python tests/benchmark_compare.py
+bash build.sh
+bash test.sh
+# Capture before and after on actual revisions using the same flags and trusted worktrees.
+./gordian extract ~/dev/Bawi-before --output ~/maps/bawi-before --trust-workspace
+./gordian extract ~/dev/Bawi-after --output ~/maps/bawi-after --trust-workspace
+./gordian verify ~/maps/bawi-before
+./gordian verify ~/maps/bawi-after
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens behaviour
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens behaviour --detail complete --output ~/maps/bawi-p4.json
+./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens behaviour --vault ~/maps/bawi-history
+```
+
+Independently inspect changed source and canonical relationships from both bundles, capture settings and coverage, then open the history vault in Obsidian and confirm that only candidate-projection links form the graph. Compare a baseline audit island with `--before-analysis`, `--before-audit` and `--island`; repeat with `--rediscover` for the distinct evolving-scope question.
+
+## Remaining limitations and implementation choices
+
+- Historical correspondence is intentionally conservative; no fuzzy rename, generated-file relocation or external-definition history. Same path and unique captured semantic descriptors are not proof of unchanged responsibility or associated-item ownership. Entity changes cover corresponding endpoint groups; unmatched entities/records are explicitly inventoried, not claimed as exact semantic additions/removals.
+- Schema 2 preserves incomplete extraction coverage and limited provenance. Diagnostics are global as well as file-level where available; changed diagnostics can conservatively qualify unrelated missing observations. Missing local engine/environment information prevents stronger equivalence guarantees.
+- `--file` is baseline-relative, not a candidate-only scope selector. Candidate-only files can be examined via whole-workspace comparison and related-file evidence filtering. The comparison vault is a common-context candidate projection, not an overlay on the full candidate analysis. Native interaction and removed-edge overlays belong to P5.
+- `--detail evidence` presents changed pair groups and corresponding entity-count changes, not every unchanged occurrence or external semantic relationship. Full snapshot references are available for manual retrieval. Enrichment measurements and evidence are separate in complete mode. Historical comparison artifacts are outputs only; they are regenerated from their inputs, not trusted as independently imported semantic records.
+- Coverage comparison does not measure recall or prove behavioural equivalence. Synthetic tests are focused, not an exhaustive execution of every possible fixture combination in the P4 specification. Native acceptance remains necessary before declaring a release fully validated.
+
+---
+
+# Previous P3.1 validation (historical, not P4 results)
+
 # Gordian P3.1 — review record
 
 Input: `Gordian-P3-review(1).zip`, SHA-256 `35f28823acdfa76e24372c47477d2027eab5b109fad71fe0766f3079908de807`. Source distribution, not a Git checkout. P3.1 changes retrieval/presentation policy, not semantic extraction, graph projection, partitioning or island selection. Snapshot/dependency graph schema 2 and analysis schema 3 are unchanged. Audit schema advances from 2 to 3 because deterministic labels and tags change; old audit artifacts require regeneration, not source extraction or analysis regeneration. Canonical island IDs remain membership-derived.

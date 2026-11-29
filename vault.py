@@ -69,7 +69,7 @@ def coverage_report(snapshot):
     return result
 
 
-def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=None):
+def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=None,comparison=None):
     directory.mkdir()
     ev=Evidence(snapshot,paths)
     files=ev.files
@@ -94,6 +94,25 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
             for i in seam['members']: seam_by_file[i].append(seam)
         for island in audit['islands']:
             for i in island['members']: island_by_file[i].append(island)
+    historical_tags=defaultdict(set); historical_rows=defaultdict(list)
+    if comparison:
+        from snapshot import fingerprint
+        require(comparison['after_snapshot']==fingerprint(snapshot) and comparison['compared_projection'][1]==graph['parameters'], 'Comparison differs from vault snapshot or projection')
+        require(comparison['scope']['kind']=='workspace','Historical vault requires whole workspace')
+        require(comparison['comparison_id']==digest({k:v for k,v in comparison.items() if k!='comparison_id'}),'Comparison digest mismatch')
+        for r in comparison['inventory']:
+            if r['after'] and r['status']!='unchanged':historical_tags[r['after']['id']].add('source-'+r['status'])
+        fm=comparison['file_correspondence']
+        for r in comparison['dependencies']:
+            if r['status']=='retained':continue
+            ids=set(r['after']['files']) if r['after'] else {fm[i] for i in r['before']['files'] if i in fm}
+            for i in ids:
+                historical_tags[i].add('dependency-'+r['status']);historical_rows[i].append(r)
+        write_json(directory/'comparison.json',comparison)
+        overview=['# Historical comparison','','Static observations in corresponding contexts only; not proof of runtime change.', '', 'Baseline: '+comparison['before_snapshot'],'Candidate: '+comparison['after_snapshot'],'','Comparability: '+comparison['compatibility']['status'],*comparison['compatibility']['limitations'],'','## Measurements','', '```json',json.dumps(comparison['measurements'],ensure_ascii=False,indent=2),'```','','## Removed or unmatched baseline files','']
+        overview += ['- '+md(r['before']['path'])+' ('+r['status']+')' for r in comparison['inventory'] if r['before'] and not r['after']]
+        overview += ['', 'Complete correspondence, transitions and evidence references: comparison.json.']
+        (directory/'History.md').write_text('\n'.join(overview)+'\n',encoding='utf-8')
     entity_refs=short_ids(ev.entities); ctx_refs=short_ids(contexts); relation_refs=short_ids(relations)
     params,_,allowed=selection(snapshot,**graph['parameters'])
     def dependency(e,other,graph_link):
@@ -114,6 +133,7 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
         if community: tags.append('gordian/community/'+community['tag'])
         tags += ['gordian/seam/'+s['tag'] for s in seam_by_file[i]]
         tags += ['gordian/island/'+s['tag'] for s in island_by_file[i]]
+        tags += ['gordian/change/'+t for t in sorted(historical_tags[i])]
         lines=properties(gordian_status=node['status'],gordian_isolated=node['isolated'],gordian_lens=lens,
                          community_id=community['id'] if community else None,
                          community_label=community['label'] if community else None, community_tag=community['tag'] if community else None,
@@ -147,6 +167,11 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
         lines+=['',f'Evidence references are unique prefixes of canonical relationship IDs; complete IDs and pairs: [dependency index]({relpath("dependencies.json",dirname(notes[i]))}). Occurrence records and source bytes are in the originating snapshot bundle.']
         longest=max((len(x) for x in re.findall(r'`+',text)),default=0)
         fence='`'*max(3,longest+1)
+        if historical_rows[i]:
+            lines+=['','## Historical dependency observations (plain text)','']
+            for r in historical_rows[i]:
+                v=r['after'] or r['before']
+                lines.append('- '+md(' → '.join(v['paths']))+': '+r['status'])
         lines+=['','## Source','',fence+'rust',text,fence,'']
         p.write_text('\n'.join(lines),encoding='utf-8')
     # Navigation notes are outside files/. Never create artificial source-to-source links.
