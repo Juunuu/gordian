@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Gordian CLI. The Rust semantic engine is a pinned child process."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from capture import capture, require, MapError, HOST, TOOLCHAIN
+from snapshot import Snapshot, write_json, verify_snapshot, load_bundle
+from graph import project, context_label, LENSES
+from analysis import analyse, validate_analysis, DEFAULT_SEED
+from vault import write_vault, note_paths, coverage_report
+from audit import discover, validate_audit, SORTS, SEAM_SORTS
+
+HERE=Path(__file__).resolve().parent
+
+class Facts:
+    def __init__(self,path): self.path=path
+    def __iter__(self):
+        with self.path.open(encoding='utf-8') as f:
+            for line in f:
+                yield json.loads(line)
+
+
+def source_state(root,metadata):
+    """Detect changes to workspace source/manifests during semantic extraction."""
+    members=set(metadata['workspace_members'])
+    result={}
+    for p in metadata['packages']:
+        if p['id'] not in members: continue
+        for base,dirs,files in os.walk(Path(p['manifest_path']).parent,followlinks=False):
+            dirs[:]=[d for d in dirs if d not in ('.git','target','.build','.obsidian') and not (Path(base)/d).is_symlink()]
+            for name in files:
+                f=Path(base)/name
+                if (f.suffix=='.rs' or name in ('Cargo.toml','Cargo.lock')) and not f.is_symlink():
+                    result[str(f.resolve())]=hashlib.sha256(f.read_bytes()).hexdigest()
+    for path in (root/'Cargo.toml',root/'Cargo.lock'):
+        if path.is_file(): result[str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def extract(a):
+    import resource # Native Linux extraction timings only; offline commands are portable Python.
+    require(a.trust_workspace,'Pass --trust-workspace only for repositories whose build scripts and proc macros you trust; Cargo executes code.')
+    root=a.workspace.resolve(); require((root/'Cargo.toml').is_file(),'Workspace must contain Cargo.toml')
+    output=a.output.resolve(); require(not output.exists(),'Output already exists; choose a fresh output directory to preserve notes')
+    require(not output.is_relative_to(root),'Output must be outside the input workspace')
+    engine=a.engine.resolve(); require(engine.is_file() and os.access(engine,os.X_OK),'Run ./build.sh first')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    total_start=time.monotonic()
+    # Do not expose the private trace (contains full compiler environment).
+    with tempfile.TemporaryDirectory(prefix='gordian-capture-') as temp:
+        state=Path(temp); start=time.monotonic()
+        print('Capturing native Cargo compilation units…',file=sys.stderr)
+        before={}
+        def record_inputs(root, metadata):
+            before.update(source_state(root,metadata))
+        root,metadata,units,omitted,env=capture(root,state,HERE,a.features,a.all_features,a.no_default_features,a.tests,a.offline,a.package,record_inputs)
+        require(not output.is_relative_to(root),'Output must be outside the workspace root')
+        require(source_state(root,metadata)==before,'Workspace source changed during Cargo capture')
+        capture_seconds=time.monotonic()-start
+        print(f'Captured {len(units)} units; extracting HIR relationships…',file=sys.stderr)
+        raw=state/'facts.jsonl'
+        start=time.monotonic()
+        engine_timings={}
+        command=[str(engine),str(root),str(state/'metadata.json'),str(state/'rust-project.json')]
+        with raw.open('w') as stdout:
+            with subprocess.Popen(command,cwd=root,env=env,stdout=stdout,stderr=subprocess.PIPE,text=True) as proc:
+                for line in proc.stderr:
+                    print(line,end='',file=sys.stderr,flush=True)
+                    key,sep,value=line.strip().partition('=')
+                    if sep and key in ('load_seconds','extract_seconds'):
+                        try: engine_timings['hir_'+key]=float(value)
+                        except ValueError: pass
+                if proc.wait(): raise subprocess.CalledProcessError(proc.returncode,command)
+        extract_seconds=time.monotonic()-start
+        require(source_state(root,metadata)==before,'Workspace source changed during extraction; retry on a stable checkout')
+        selection=dict(target=HOST,toolchain=TOOLCHAIN,features=sorted(a.features),all_features=a.all_features,
+                       no_default_features=a.no_default_features,all_targets=a.tests,packages=sorted(a.package))
+        print('Validating semantic identities and generating the vault…',file=sys.stderr)
+        start=time.monotonic()
+        converter=Snapshot(root,metadata,units,omitted,Facts(raw),selection)
+        snapshot=converter.convert()
+        snapshot['provenance']=git_provenance(root)
+        snapshot['provenance']['inputs']={converter.logical(p):h for p,h in sorted(before.items())}
+        normalization_seconds=time.monotonic()-start
+        print(f"Normalized {len(snapshot['relationships']):,} relationships in {normalization_seconds:.2f}s",file=sys.stderr,flush=True)
+        start=time.monotonic()
+        verify_snapshot(snapshot)
+        graph=project(snapshot)
+        graph_seconds=time.monotonic()-start
+        # Stage all public files on the destination filesystem and publish only after validation.
+        staging=Path(tempfile.mkdtemp(prefix='.gordian-output-',dir=output.parent))
+        try:
+            # Retain the exact source bytes used by the snapshot, including temporary generated files.
+            # This is a portable, immutable input bundle, not another semantic representation.
+            start=time.monotonic()
+            sources=staging/'sources'; sources.mkdir()
+            paths={}
+            for f in snapshot['files']:
+                if f['workspace'] and f['available']:
+                    data=converter.path_by_id[f['id']].read_bytes()
+                    require(hashlib.sha256(data).hexdigest()==f['sha256'],'Source changed before bundling: '+f['path'])
+                    paths[f['id']]=sources/f['id'];paths[f['id']].write_bytes(data)
+            write_vault(staging/'vault',snapshot,graph,paths)
+            export_seconds=time.monotonic()-start
+            write_json(staging/'snapshot.json',snapshot)
+            write_json(staging/'run.json',dict(capture_seconds=capture_seconds,extraction_seconds=extract_seconds,
+                                               raw_fact_bytes=raw.stat().st_size,normalization_seconds=normalization_seconds,graph_seconds=graph_seconds,export_seconds=export_seconds,peak_self_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,peak_waited_child_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,total_seconds=time.monotonic()-total_start,**engine_timings))
+            require(source_state(root,metadata)==before,'Workspace source changed before publication')
+            require(not output.exists(),'Output appeared during extraction; refusing to overwrite')
+            staging.rename(output)
+        finally:
+            if staging.exists(): shutil.rmtree(staging)
+        print(f'{len(graph["nodes"])} notes; {len(graph["edges"])} directed workspace dependencies; {len(snapshot["relationships"])} semantic evidence records.')
+        print(f'Vault: {output / "vault"}')
+        print(f'Status: {snapshot["status"]}. Inspect vault/coverage.json for limitations.')
+
+
+def git_provenance(root):
+    def query(*args):
+        try:
+            return subprocess.check_output(['git','-C',str(root),*args],stderr=subprocess.DEVNULL,text=True).strip()
+        except (OSError,subprocess.CalledProcessError): return None
+    revision=query('rev-parse','HEAD')
+    status=query('status','--porcelain','--untracked-files=normal') if revision else None
+    return dict(revision=revision,dirty=bool(status) if status is not None else None)
+
+
+def selection(a):
+    return dict(lens=a.lens or 'combined', contexts=a.context, kinds=a.kind)
+
+
+def read_analysis(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def verify(a):
+    snapshot,paths=load_bundle(a.snapshot)
+    derived=a.snapshot/'vault/dependencies.json'
+    if derived.exists():
+        graph=project(snapshot)
+        require(json.loads(derived.read_text(encoding='utf-8'))==dict(graph,notes=note_paths(snapshot,graph)),
+                'Derived graph differs from canonical snapshot')
+    coverage=a.snapshot/'vault/coverage.json'
+    if coverage.exists():
+        require(json.loads(coverage.read_text(encoding='utf-8'))==coverage_report(snapshot),
+                'Derived coverage differs from canonical snapshot')
+    if a.analysis or a.audit:
+        analysis,graph,artifact=resolve_analysis(a,snapshot,paths)
+    print('PASS snapshot and captured sources; checked available default graph'+(' and analysis' if a.analysis or a.audit else '')+(' and audit' if a.audit else ''))
+
+
+def run_analysis(a):
+    dest=(a.output or a.snapshot/('analysis-'+(a.lens or 'combined')+'.json')).resolve()
+    require(not dest.is_relative_to((a.snapshot/'sources').resolve()),'Analysis output must be outside captured sources')
+    require(not dest.exists(),'Analysis output already exists; choose --output')
+    snapshot,paths=load_bundle(a.snapshot)
+    graph=project(snapshot,**selection(a))
+    start=time.monotonic()
+    result=analyse(snapshot,graph,paths,a.resolution,a.seed)
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    # Exclusive creation: no existing snapshot or analysis can be overwritten.
+    with dest.open('x',encoding='utf-8') as f:
+        json.dump(result,f,ensure_ascii=False,sort_keys=True,indent=2);f.write('\n')
+    print(f'{len(graph["edges"])} directed edges; {len(result["levels"])} partition levels; community counts: '+
+          ', '.join(str(len(p['communities'])) for p in result['levels']))
+    print(f'Analysis: {dest} ({time.monotonic()-start:.3f}s including serialization, excluding bundle load/projection)')
+
+
+def resolve_analysis(a,snapshot,paths):
+    artifact=read_analysis(a.audit) if a.audit else None
+    require(not a.audit or isinstance(artifact,dict) and artifact.get('schema')==3,'Unsupported audit schema; regenerate with audit')
+    if a.analysis:
+        analysis=read_analysis(a.analysis)
+        graph=validate_analysis(snapshot,paths,analysis)
+    else:
+        config=artifact['analysis_config']
+        graph=project(snapshot,**config['projection'])
+        analysis=analyse(snapshot,graph,paths,config['resolution'],config['seed'])
+    if artifact:
+        validate_audit(snapshot,paths,analysis,graph,artifact)
+    return analysis,graph,artifact
+
+
+def run_audit(a):
+    snapshot,paths=load_bundle(a.snapshot)
+    if a.analysis:
+        require(a.lens is None and a.context is None and a.kind is None,'An analysis already defines the projection')
+        analysis=read_analysis(a.analysis); graph=validate_analysis(snapshot,paths,analysis)
+    else:
+        graph=project(snapshot,lens=a.lens or ('combined' if a.kind else 'behaviour'),contexts=a.context,kinds=a.kind)
+        analysis=analyse(snapshot,graph,paths)
+    method='file' if a.seed_file else 'seam' if a.seam else 'seams' if a.seams else 'community'
+    seed=a.seam
+    if a.seed_file:
+        query=a.seed_file.replace('\\','/').removeprefix('./')
+        matches=[f['id'] for f in snapshot['files'] if f['workspace'] and query in (f['id'],f['path'],f['path'].removeprefix('workspace/'))]
+        require(len(matches)==1,'Seed must identify exactly one workspace file (logical path or ID)'); seed=matches[0]
+    dest=(a.output or a.snapshot/('audit-'+method+'.json')).resolve()
+    require(not dest.is_relative_to((a.snapshot/'sources').resolve()),'Audit output must be outside captured sources')
+    require(not dest.exists(),'Audit output already exists; choose --output')
+    start=time.monotonic()
+    artifact=discover(snapshot,paths,analysis,graph,level=a.level,method=method,seed=seed,budget=a.max_lines,
+                      measurement_lens=a.measure_lens,order=a.sort or ('boundary_directed' if method=='seams' else 'source_lines'),min_lines=a.min_lines)
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    with dest.open('x',encoding='utf-8') as f:
+        json.dump(artifact,f,ensure_ascii=False,sort_keys=True,indent=2);f.write('\n')
+    for seam in artifact['seams'] if method=='seams' else []:
+        print(f'{seam["id"]}  {seam["label"]}  [{seam["tag"]}]  ({seam["directed_count"]} dependencies)')
+    for island in artifact['islands']:
+        print(f'{island["id"]}  {island["label"]}  ({island["measurement"]["source_lines"]} lines; {island["budget_status"]})')
+    print(f'Audit: {dest} ({len(artifact["seams"])} seams, {len(artifact["islands"])} islands; {time.monotonic()-start:.3f}s discovery and serialization)')
+
+
+def export(a):
+    output=a.output.resolve()
+    require(not output.is_relative_to((a.snapshot/'sources').resolve()),'Export output must be outside captured sources')
+    require(not output.exists(),'Export destination already exists')
+    snapshot,paths=load_bundle(a.snapshot)
+    analysis=None; artifact=None
+    if a.analysis or a.audit:
+        require(a.lens is None and a.context is None and a.kind is None,
+                'An analysis already defines the projection; do not supply lens/context/kind')
+        analysis,graph,artifact=resolve_analysis(a,snapshot,paths)
+        if artifact:
+            require(a.level is None or a.level==artifact['level'],'Audit partition level differs from export level')
+            a.level=artifact['level']
+    else:
+        require(a.level is None,'--level requires --analysis')
+        graph=project(snapshot,**selection(a))
+    output.parent.mkdir(parents=True,exist_ok=True)
+    staging=Path(tempfile.mkdtemp(prefix='.gordian-export-',dir=output.parent))
+    try:
+        write_vault(staging/'vault',snapshot,graph,paths,analysis,a.level,artifact)
+        require(not output.exists(),'Export destination appeared during export')
+        (staging/'vault').rename(output)
+    finally:
+        shutil.rmtree(staging)
+    print(f'Vault: {output}')
+
+
+def run_context(a):
+    from evidence import Evidence
+    from context import resolve, context
+    snapshot,paths=load_bundle(a.snapshot)
+    analysis=artifact=None
+    if a.analysis or a.audit:
+        require(a.lens is None and a.context is None and a.kind is None,'Analysis fixes discovery projection; use --evidence-context or --evidence-kind')
+        analysis,graph,artifact=resolve_analysis(a,snapshot,paths)
+        discovery=graph['parameters']
+        if a.seam and artifact is None:
+            artifact=discover(snapshot,paths,analysis,graph,level=a.level,method='seams',order='boundary_directed')
+    else: discovery=selection(a)
+    ev=Evidence(snapshot,paths)
+    scope=resolve(ev,files=a.file or (),symbol=a.symbol,community=a.community,seam=a.seam,island=a.island,analysis=analysis,audit=artifact,level=a.level)
+    require(not a.supporting_source or a.include_source,'--supporting-source requires --include-source')
+    require(a.detail!='complete' or a.output is not None,'Complete canonical evidence requires --output')
+    require(a.detail!='complete' or not a.include_source,'Complete evidence and source are separate retrieval operations')
+    require(a.detail!='complete' or a.max_bytes is None,'Complete evidence is explicitly unbounded; use evidence mode for a bounded artifact')
+    budget=None if a.detail=='complete' else a.max_bytes if a.max_bytes is not None else 16384 if a.include_source else 8192 if a.format=='json' else 4096 if a.detail=='evidence' or scope['kind'] not in ('file','symbol') else 2048
+    ids=None
+    if a.evidence_id:
+        ids=set()
+        for q in a.evidence_id:
+            found=[i for i in ev.relations if len(q)>=12 and i.startswith(q)]
+            require(len(found)==1,'Evidence ID must be unique: '+q);ids.add(found[0])
+    data=context(ev,scope,discovery,evidence_lens=a.evidence_lens,contexts=a.evidence_context,kinds=a.evidence_kind,
+                 detail=a.detail,format='json' if a.detail=='complete' else a.format,budget=budget,include_source=a.include_source,
+                 supporting=a.supporting_source,analysis=analysis,audit=artifact,related=ev.resolve_file(a.related_file) if a.related_file else None,evidence_ids=ids,evidence_scope=a.evidence_scope)
+    if a.output:
+        dest=a.output.resolve()
+        require(not dest.is_relative_to((a.snapshot/'sources').resolve()),'Output must be outside captured sources')
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with dest.open('xb') as f:f.write(data)
+    else: sys.stdout.buffer.write(data)
+
+
+def add_projection_options(parser):
+    parser.add_argument('--lens',choices=tuple(LENSES),help='Relationship lens (default: combined)')
+    parser.add_argument('--context',action='append',help='Originating compilation context ID; repeatable')
+    parser.add_argument('--kind',action='append',help='Explicit relationship kind instead of a lens; repeatable')
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest='command',required=True)
+    e=sub.add_parser('extract',help='Build a native semantic snapshot and Obsidian vault')
+    e.add_argument('workspace',type=Path);e.add_argument('--output',type=Path,required=True)
+    e.add_argument('--trust-workspace',action='store_true',help='Allow Cargo build scripts and proc macros to execute')
+    e.add_argument('--package',action='append',default=[],help='Select a Cargo package; repeatable')
+    e.add_argument('--features',action='append',default=[],help='Cargo feature(s); repeatable or comma-separated')
+    e.add_argument('--all-features',action='store_true');e.add_argument('--no-default-features',action='store_true')
+    e.add_argument('--tests',action='store_true',help='Capture all Cargo targets, including tests and examples')
+    e.add_argument('--offline',action='store_true');e.add_argument('--engine',type=Path,default=HERE/'.build/gordian-engine')
+    v=sub.add_parser('verify',help='Validate a snapshot, source bundle and file graph')
+    v.add_argument('snapshot',type=Path);v.add_argument('--analysis',type=Path);v.add_argument('--audit',type=Path)
+    c=sub.add_parser('contexts',help='List captured compilation context IDs');c.add_argument('snapshot',type=Path)
+    n=sub.add_parser('analyse',help='Analyse one semantic projection using Louvain')
+    n.add_argument('snapshot',type=Path);n.add_argument('--output',type=Path)
+    n.add_argument('--resolution',type=float,default=1.0);n.add_argument('--seed',type=int,default=DEFAULT_SEED)
+    add_projection_options(n)
+    u=sub.add_parser('audit',help='Discover observed seams and bounded review scopes')
+    u.add_argument('snapshot',type=Path);u.add_argument('--analysis',type=Path);u.add_argument('--output',type=Path)
+    u.add_argument('--level',type=int);u.add_argument('--max-lines',type=int,default=5000)
+    u.add_argument('--min-lines',type=int,default=0,help='Filter candidates below this captured line count')
+    u.add_argument('--measure-lens',choices=(*LENSES,'discovery'),default='combined')
+    u.add_argument('--sort',choices=SORTS,help='Descending descriptive measurement (not a quality score)')
+    modes=u.add_mutually_exclusive_group();modes.add_argument('--seed-file');modes.add_argument('--seam');modes.add_argument('--seams',action='store_true')
+    add_projection_options(u)
+    x=sub.add_parser('export',help='Regenerate an Obsidian vault without Cargo or HIR')
+    x.add_argument('snapshot',type=Path);x.add_argument('--output',type=Path,required=True)
+    x.add_argument('--analysis',type=Path);x.add_argument('--audit',type=Path);x.add_argument('--level',type=int,help='Zero-based partition level (default: final)')
+    add_projection_options(x)
+    q=sub.add_parser('context',help='Retrieve compact, byte-bounded engineering context')
+    q.add_argument('snapshot',type=Path);q.add_argument('--analysis',type=Path);q.add_argument('--audit',type=Path);q.add_argument('--level',type=int)
+    q.add_argument('--file',action='append',help='Workspace path, suffix or ID; repeatable')
+    q.add_argument('--symbol');q.add_argument('--community');q.add_argument('--seam');q.add_argument('--island')
+    add_projection_options(q)
+    q.add_argument('--evidence-lens',choices=tuple(LENSES),default='combined')
+    q.add_argument('--evidence-context',action='append',help='Explicitly replace originating context selection; repeatable')
+    q.add_argument('--evidence-scope',choices=('workspace','internal','external','sysroot','other','all'),help='Explicit evidence category filter; all requests every category in detail')
+    q.add_argument('--evidence-kind',action='append');q.add_argument('--evidence-id',action='append');q.add_argument('--related-file')
+    q.add_argument('--detail',choices=('briefing','evidence','complete'),default='briefing')
+    q.add_argument('--format',choices=('markdown','json'),default='markdown');q.add_argument('--max-bytes',type=int)
+    q.add_argument('--include-source',action='store_true');q.add_argument('--supporting-source',action='store_true');q.add_argument('--output',type=Path)
+    a=p.parse_args()
+    try:
+        if a.command=='extract': extract(a)
+        elif a.command=='verify': verify(a)
+        elif a.command=='analyse': run_analysis(a)
+        elif a.command=='audit': run_audit(a)
+        elif a.command=='context': run_context(a)
+        elif a.command=='contexts':
+            snapshot,_=load_bundle(a.snapshot)
+            for c in sorted(snapshot['contexts'],key=lambda c:c['id']): print(c['id'],context_label(c))
+        else: export(a)
+    except (MapError,subprocess.CalledProcessError,OSError,ValueError,KeyError,TypeError,AttributeError,IndexError,OverflowError,RecursionError) as ex:
+        print(f'Gordian: {a.command} failed. {ex}',file=sys.stderr);return 1
+    return 0
+
+if __name__=='__main__': sys.exit(main())

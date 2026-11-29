@@ -1,0 +1,20 @@
+--- a/crates/hir/src/lib.rs
++++ b/crates/hir/src/lib.rs
+@@ -5262,7 +5262,7 @@
+         Type { owner: TypeOwnerId::GenericDefId(owner), ty: EarlyBinder::bind(ty) }
+     }
+ 
+-    fn new_body(db: &dyn HirDatabase, owner: ExpressionStoreOwnerId, ty: Ty<'db>) -> Self {
++    pub fn new_body(db: &dyn HirDatabase, owner: ExpressionStoreOwnerId, ty: Ty<'db>) -> Self {
+         Self::new(owner.generic_def(db), ty)
+     }
+ 
+@@ -5647,7 +5647,7 @@
+         }
+     }
+ 
+-    fn param_env(&self, db: &'db dyn HirDatabase) -> ParamEnvAndCrate<'db> {
++    pub fn param_env(&self, db: &'db dyn HirDatabase) -> ParamEnvAndCrate<'db> {
+         let interner = DbInterner::new_no_crate(db);
+         let krate = self.krate(db);
+         match self.owner {

@@ -1,0 +1,10 @@
+[package]
+name = "ctx_macro"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+ctx_host = { package = "ctx-probe", path = "../probe", features = ["host_side"] }

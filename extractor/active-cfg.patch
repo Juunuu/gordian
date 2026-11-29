@@ -1,0 +1,11 @@
+--- a/crates/hir-def/src/attrs.rs
++++ b/crates/hir-def/src/attrs.rs
+@@ -706,7 +706,7 @@
+             .unwrap_or_else(AttrFlags::empty)
+     }
+ 
+-    pub(crate) fn is_cfg_enabled_for(
++    pub fn is_cfg_enabled_for(
+         owner: &dyn HasAttrs,
+         cfg_options: &CfgOptions,
+     ) -> Result<(), CfgExpr> {

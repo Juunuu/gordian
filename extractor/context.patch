@@ -1,0 +1,15 @@
+--- a/crates/hir/src/semantics.rs
++++ b/crates/hir/src/semantics.rs
+@@ -535,6 +535,12 @@
+                 Some(node)
+             }
+         }
++    }
++
++    /// Select the exact file-module instance for an isolated batch analysis.
++    /// Use a fresh Semantics value for each instance; do not switch contexts mid-query.
++    pub fn gordian_pin_file_module(&self, file: FileId, module: Module) {
++        self.s2d_cache.borrow_mut().file_to_def_cache.insert(file, smallvec![module.id]);
+     }
+ 
+     /// Returns the `SyntaxNode` of the module. If this is a file module, returns

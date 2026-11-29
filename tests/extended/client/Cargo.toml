@@ -1,0 +1,9 @@
+[package]
+name = "hir-client"
+version = "0.1.0"
+edition = "2021"
+[features]
+extra = []
+[dependencies]
+engine_alias = { package = "hir-engine", path = "../engine" }
+hir-macros = { path = "../macros" }

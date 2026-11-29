@@ -1,0 +1,81 @@
+--- a/crates/base-db/src/input.rs
++++ b/crates/base-db/src/input.rs
+@@ -342,6 +342,7 @@
+ pub struct UniqueCrateData {
+     root_file_id: FileId,
+     disambiguator: Option<Box<(BuiltCrateData, HashableCfgOptions)>>,
++    gordian_unit: Option<usize>,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+@@ -371,6 +372,8 @@
+ /// Crate data unrelated to analysis.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct ExtraCrateData {
++    /// Explicit command-scoped compilation unit identity for batch analysis.
++    pub gordian_unit: Option<usize>,
+     pub version: Option<String>,
+     /// A name used in the package's project declaration: for Cargo projects,
+     /// its `[package].name` can be different for other project types or even
+@@ -560,11 +563,15 @@
+                 is_proc_macro,
+                 proc_macro_cwd,
+             },
+-            extra: ExtraCrateData { version, display_name, potential_cfg_options },
++            extra: ExtraCrateData { version, display_name, potential_cfg_options, gordian_unit: None },
+             cfg_options,
+             env,
+             ws_data,
+         })
++    }
++
++    pub fn set_gordian_unit(&mut self, krate: CrateBuilderId, unit: usize) {
++        self.arena[krate].extra.gordian_unit = Some(unit);
+     }
+ 
+     pub fn add_dep(
+@@ -668,7 +675,7 @@
+             };
+ 
+             let unique_crate_data =
+-                UniqueCrateData { root_file_id: krate.basic.root_file_id, disambiguator };
++                UniqueCrateData { root_file_id: krate.basic.root_file_id, disambiguator, gordian_unit: krate.extra.gordian_unit };
+             let crate_input = match crates_map.0.entry(unique_crate_data) {
+                 Entry::Occupied(entry) => {
+                     let old_crate = *entry.get();
+--- a/crates/project-model/src/workspace.rs
++++ b/crates/project-model/src/workspace.rs
+@@ -1208,6 +1208,9 @@
+                     },
+                     crate_ws_data.clone(),
+                 );
++                if project.exact_crate_cfg && !is_sysroot {
++                    crate_graph.set_gordian_unit(crate_graph_crate_id, idx.0);
++                }
+                 debug!(
+                     ?crate_graph_crate_id,
+                     crate = display_name.as_ref().map(|name| name.canonical_name().as_str()),
+--- a/crates/hir/src/lib.rs
++++ b/crates/hir/src/lib.rs
+@@ -316,6 +316,10 @@
+ 
+     pub fn edition(self, db: &dyn HirDatabase) -> Edition {
+         self.id.data(db).edition
++    }
++
++    pub fn gordian_unit(self, db: &dyn HirDatabase) -> Option<usize> {
++        self.id.extra_data(db).gordian_unit
+     }
+ 
+     pub fn version(self, db: &dyn HirDatabase) -> Option<String> {
+--- a/crates/ide/src/status.rs
++++ b/crates/ide/src/status.rs
+@@ -44,7 +44,7 @@
+                 is_proc_macro,
+                 proc_macro_cwd,
+             } = crate_id.data(db);
+-            let ExtraCrateData { version, display_name, potential_cfg_options } =
++            let ExtraCrateData { version, display_name, potential_cfg_options, .. } =
+                 crate_id.extra_data(db);
+             let cfg_options = crate_id.cfg_options(db);
+             let env = crate_id.env(db);

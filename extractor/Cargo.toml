@@ -1,0 +1,18 @@
+[package]
+name = "gordian"
+version = "0.0.0"
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+tracing-subscriber.workspace = true
+hir.workspace = true
+hir-def.workspace = true
+hir-ty.workspace = true
+hir-expand.workspace = true
+ide-db.workspace = true
+load-cargo.workspace = true
+project-model.workspace = true
+syntax.workspace = true
+vfs.workspace = true

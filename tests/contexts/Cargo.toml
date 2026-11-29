@@ -1,0 +1,15 @@
+[package]
+name = "context-lab"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+members = ["probe", "macro"]
+default-members = ["."]
+
+[dependencies]
+ctx_dep = { package = "ctx-probe", path = "probe", features = ["target_side"] }
+ctx_macro = { path = "macro" }
+
+[build-dependencies]
+ctx_dep = { package = "ctx-probe", path = "probe", features = ["host_side"] }
