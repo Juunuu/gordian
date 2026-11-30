@@ -1,6 +1,38 @@
-.build/
-__pycache__/
-*.pyc
-**/target/
+# Gordian build artifacts
+/.build/
 
+# Rust
+target/
+
+# Python
 .venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node.js / TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Obsidian local state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+
+# Local generated maps and snapshots
+/maps/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Operating systems
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local environment
+.env
+.env.local

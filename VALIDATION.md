@@ -415,3 +415,37 @@ Paths and symbols above are examples from the user's prior observations; if abse
 - Exact entity spans depend on what HIR captured. Expansion-only definitions with no literal source span are rejected for mandatory source retrieval. UTF-8 JSON source records reproduce bytes; Markdown fencing adds presentation framing.
 - Audit-only artifact validation still regenerates the recorded analysis and verifies the audit, as P2 did. Passing analysis and audit together avoids Louvain rerun; validation remains computational work. Normal file/symbol queries without artifacts avoid community analysis entirely.
 - No native extraction, Bawi snapshot evaluation or Obsidian runtime acceptance performed. P4/P5, historical comparisons, plugins and end-to-end agent token experiments remain outside this milestone.
+
+## P5 review — Observatory
+
+Input: recovered Gordian-P4-review.zip plus proposed Gordian skill. The hardened `3156fd9f0247393afd1c9c647a94c294e5a1b84e` checkout and genuine Bawi comparison artifacts were unavailable. Existing `snapshot.py` and `compare.py` were not modified. The integration patch is against the review archive, not verified against the hardened checkout. Retain hardened semantic and fingerprint fixes on integration.
+
+**PASS:** `./test.sh --python-only` — 71 tests (67 existing + 4 export), 45.045 s. Covers current and historical deterministic export, progressive evidence and block limits, fixed scope and qualified absence, stale analysis rejection. `npm run test:model` — 7 tests; strict TypeScript compilation of artifact/atlas/handoff/layout modules and Core-generated fixture consumption in Node. Covers catalog and block integrity, exact evidence/source retrieval, mixed-cut pair conservation, history, bounded handoff and large synthetic fixture. A discovered external-file correspondence mismatch was corrected by retaining full canonical correspondence lazily and limiting the spatial mapping to workspace files; the final model suite passes.
+
+Synthetic observation: 500 files, 2,600 directed pairs, 10,400 records; 15,558,897 bytes exported (Core generation 1.521 s). Three startup reads totalling 1,237,978 bytes; model load 27 ms; mean cut computation 2.82 ms; sampled Node heap 17,170,232 bytes. These are single-run model measurements, not browser, GPU, native Obsidian, layout, or RSS measurements.
+
+**PASS (syntax only):** `tsc --noCheck --noEmit -p tsconfig.json` for the complete TypeScript source; this does not type-check external APIs.
+
+**BLOCKED:** npm registry DNS (`EAI_AGAIN`); full dependency installation, actual Three.js/Obsidian type checking, production bundling, transitive lockfile and dependency-backed layout test not run successfully. No built plugin is supplied. **NOT RUN:** native Rust/HIR validation, real Bawi comparison, Windows-local native Obsidian installation, WebGL performance, picking/visual quality, context loss and lifecycle acceptance. See `obsidian/README.md` for the acceptance checklist. Native acceptance is necessary before release.
+
+Review scope limitations: actual endpoint/delta history rather than interpolated history scrubbing; entity exploration in contextual inspector rather than in-scene entity constellation. Artifact-only desktop workflow; no direct execution. Selective luminous shader geometry rather than postprocessing bloom. Visible `gordian/` artifact directory uses public vault adapter and opt-in export. The current exporter rejects oversized individual members rather than silently clipping. Full dependency build and native UX may reveal additional defects. This is review source, not a production-accepted plugin.
+
+## P5 Observatory redesign
+
+The plugin's rendering, layout, interaction and UI were replaced: one sleeping force layout (`physics.ts`), a shader-instanced renderer, semantic zoom, sidebar and object dashboards. Core (`export.py`, analysis, schema 2) is unchanged.
+
+**PASS:** `npm run build` (strict `tsc` + bundle; `dist/` 723 KB JS). `npm run test:model` 10/10. `npm test` 12/12, adding physics. `PATH=.venv/bin:$PATH ./test.sh --python-only` 74/74. The new oracles check pair conservation across explicit, semantic and full expansion. They also check each community's internal, incoming, outgoing and evidence counts against Core metrics and records, file summaries against raw pairs, null rather than zero for missing data, short references with exact provenance, a deterministic layout with exact anchors, community separation (mean distance 47 within vs 346 between on the 500-file fixture), isolates outside the body, a thin disc, and physics that starts asleep, follows a held drag exactly and returns to sleep. Layout settle takes 0.79 s for 500 files.
+
+**Headless browser (not native Obsidian):** the real view code ran with an Obsidian API stub in Chromium 1228 with SwiftShader WebGL2, against `fx/large-vault` and fresh Bawi exports from `~/maps/gordian-p4-acceptance` (audit export of `f3af910c`; history `f3af910c → 5408d7db` with fixed island `i-f93b0bf9…`). Driven through the DevTools protocol, these passed:
+
+- community, file, seam, island, dependency and history dashboards
+- Escape, which restores the pre-focus camera exactly
+- semantic zoom down to file scale (Bawi: 127 → 181 nodes, 20 → 407 connections)
+- dragging and returning to sleep within 5 s
+- 2D/3D, search, pinning and boundary-only, back/forward, theme switching, 1280×720 and 900×700
+- three close/reopen cycles: canvas removed, listeners back to baseline, heap stable at about 5.2 MB
+- idle with no render loop and no simulation
+
+Edge picks were 20/20 exact. Node picks with every file shown at whole-workspace zoom were 442/500 and 335/346 exact; the rest are genuinely overlapping files (≤1.5 px apart) and resolve when zoomed. Two defects were found and fixed this way: back-face culling of edge ribbons, and semantic zoom collapsing communities whose centre left the view. The harness was a scratch tool and is not part of the repository.
+
+**NOT RUN:** native Obsidian installation and visual acceptance on real hardware, GPU frame timing (SwiftShader orbit about 32 ms/frame is software rasterisation, not a GPU result), high-DPI rendering, context-loss recovery, and native Rust/HIR witnesses (Core is unchanged).

@@ -268,3 +268,7 @@ Static relationships do not prove runtime reachability or channel interactions. 
 ## Maintenance
 
 Use `bash test.sh --python-only` for portable checks and `bash test.sh` for native fixtures plus structural repeat and all four lenses. `tests/replay_c1.py /path/to/unpacked-c1` replays archived compiler evidence only. Preserve independent semantic oracles and the pinned upstream source until a deliberate upgrade is justified. See `VALIDATION.md` for the actual review results and native acceptance procedure.
+
+## P5 — Gordian Observatory (review)
+
+The optional desktop Obsidian plugin lives in [`obsidian/`](obsidian/README.md). Add `--observatory` to `gordian export` or `gordian compare --vault` to emit the associated portable graph and paged canonical evidence alongside the normal Markdown vault. The CLI retains its original dependency footprint. The independently built TypeScript/Three.js plugin consumes those observations as an interactive star map: semantic zoom from communities to files, a single sleeping force layout, object dashboards, baseline/changes/current modes, bounded evidence retrieval and agent handoff. It performs no semantic discovery or historical matching itself. See the plugin README for building, installation, artifact contract and native acceptance. This review is based on the P4 review archive, not the later hardened P4 acceptance commit; integrate the P5 diff onto the accepted checkout and retain its existing fixes.

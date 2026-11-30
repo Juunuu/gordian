@@ -237,7 +237,12 @@ def export(a):
     output.parent.mkdir(parents=True,exist_ok=True)
     staging=Path(tempfile.mkdtemp(prefix='.gordian-export-',dir=output.parent))
     try:
-        write_vault(staging/'vault',snapshot,graph,paths,analysis,a.level,artifact)
+        if a.observatory and analysis is None:
+            analysis=analyse(snapshot,graph,paths)
+        notes=write_vault(staging/'vault',snapshot,graph,paths,analysis,a.level,artifact)
+        if a.observatory:
+            from export import write_observatory
+            write_observatory(staging/'vault',(snapshot,paths),graph,notes,analysis,a.level,artifact)
         require(not output.exists(),'Export destination appeared during export')
         (staging/'vault').rename(output)
     finally:
@@ -288,11 +293,16 @@ def run_compare(a):
     require(a.detail!='complete' or a.output is not None,'Complete comparison requires --output')
     require(a.detail!='complete' or (a.max_bytes is None and a.related_file is None),'Complete comparison is unbounded and unfiltered')
     require(not a.related_file or a.detail=='evidence','--related-file requires evidence mode')
-    require(not a.vault or not (a.file or a.community or a.seam or a.island),'Historical vault requires a whole-workspace comparison')
-    result=compare(before,after,lens=a.lens,contexts=a.context,kinds=a.kind,files=a.file or (),community=a.community,seam=a.seam,island=a.island,
-                   before_analysis=read_analysis(a.before_analysis) if a.before_analysis else None,
-                   after_analysis=read_analysis(a.after_analysis) if a.after_analysis else None,
-                   before_audit=read_analysis(a.before_audit) if a.before_audit else None,level=a.level,rediscover=a.rediscover)
+    require(not a.vault or a.observatory or not (a.file or a.community or a.seam or a.island),'Historical vault requires a whole-workspace comparison unless --observatory is selected')
+    require(not a.observatory or a.vault,'Historical Observatory requires --vault')
+    ba=read_analysis(a.before_analysis) if a.before_analysis else None
+    aa=read_analysis(a.after_analysis) if a.after_analysis else None
+    au=read_analysis(a.before_audit) if a.before_audit else None
+    if a.observatory and au and ba is None:
+        cfg=au['analysis_config']; bg=project(before[0],**cfg['projection'])
+        ba=analyse(before[0],bg,before[1],cfg['resolution'],cfg['seed'])
+    options=dict(lens=a.lens,contexts=a.context,kinds=a.kind,before_analysis=ba,after_analysis=aa,before_audit=au,level=a.level,rediscover=a.rediscover)
+    result=compare(before,after,**options,files=a.file or (),community=a.community,seam=a.seam,island=a.island)
     budget=a.max_bytes if a.max_bytes is not None else 8192 if a.detail=='evidence' else 2048 if result['scope']['kind']=='file' else 4096
     data=(json.dumps(result,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n').encode() if a.detail=='complete' else briefing(result,before,after,detail=a.detail,format=a.format,budget=budget,related=a.related_file)
     def destination(path):
@@ -305,11 +315,19 @@ def run_compare(a):
     if vault:
         require(dest is None or (dest!=vault and not dest.is_relative_to(vault) and not vault.is_relative_to(dest)),'Outputs must be separate')
         require(result['compatibility']['status'] not in ('incompatible','not-comparable'),'Historical vault requires comparable observations')
-        graph=project(after[0],**result['compared_projection'][1])
+        history=result if result['scope']['kind']=='workspace' else compare(before,after,**options)
+        graph=project(after[0],**history['compared_projection'][1])
         vault.parent.mkdir(parents=True,exist_ok=True)
         staging=Path(tempfile.mkdtemp(prefix='.gordian-history-',dir=vault.parent))
         try:
-            write_vault(staging/'vault',after[0],graph,after[1],comparison=result)
+            notes=write_vault(staging/'vault',after[0],graph,after[1],comparison=history)
+            if a.observatory:
+                from export import write_observatory
+                write_observatory(staging/'vault',after,graph,notes,aa,baseline=before,comparison=history,
+                                  scoped=result if history is not result else None,baseline_analysis=ba,
+                                  retrieval=dict(level=a.level if a.level is not None else au['level'] if au else len(ba['levels'])-1 if ba else None,
+                                                 rediscover=a.rediscover,candidate_analysis_supplied=aa is not None,
+                                                 baseline_audit_supplied=au is not None,requested_projection=result['projection']))
             require(not vault.exists(),'Vault destination appeared during export')
             (staging/'vault').rename(vault)
         finally:shutil.rmtree(staging)
@@ -353,6 +371,7 @@ def main():
     x=sub.add_parser('export',help='Regenerate an Obsidian vault without Cargo or HIR')
     x.add_argument('snapshot',type=Path);x.add_argument('--output',type=Path,required=True)
     x.add_argument('--analysis',type=Path);x.add_argument('--audit',type=Path);x.add_argument('--level',type=int,help='Zero-based partition level (default: final)')
+    x.add_argument('--observatory',action='store_true',help='Include portable architectural facts and progressive evidence for the Obsidian plugin')
     add_projection_options(x)
     q=sub.add_parser('context',help='Retrieve compact, byte-bounded engineering context')
     q.add_argument('snapshot',type=Path);q.add_argument('--analysis',type=Path);q.add_argument('--audit',type=Path);q.add_argument('--level',type=int)
@@ -373,6 +392,7 @@ def main():
     h.add_argument('--before-analysis',type=Path);h.add_argument('--after-analysis',type=Path);h.add_argument('--before-audit',type=Path);h.add_argument('--level',type=int)
     h.add_argument('--rediscover',action='store_true');h.add_argument('--related-file')
     h.add_argument('--detail',choices=('briefing','evidence','complete'),default='briefing');h.add_argument('--format',choices=('markdown','json'),default='markdown');h.add_argument('--max-bytes',type=int);h.add_argument('--output',type=Path);h.add_argument('--vault',type=Path)
+    h.add_argument('--observatory',action='store_true',help='Include both observed states and any fixed-scope comparison in --vault')
     a=p.parse_args()
     try:
         if a.command=='extract': extract(a)

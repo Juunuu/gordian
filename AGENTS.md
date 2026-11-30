@@ -22,5 +22,10 @@ Gordian makes architectural complexity visible. It must not become an example of
 - Historical briefings share `context.render` byte enforcement and `context.grouped` evidence presentation. Complete comparison goes to an explicit fresh artifact. Vault history is plain text/tags over one actual candidate projection; never manufacture historical links.
 - A passing Python historical oracle does not establish native Rust semantic correctness. Record exact observed validation and outstanding native/Bawi/Obsidian acceptance.
 
-- Release checks cover the owned extractor and packages changed by Gordian's pinned upstream patches. Run the locked build with formatting and strict Clippy, then exercise the newly linked engine with native witnesses.
-- Bind historical artifacts to both snapshot fingerprints, exact projections, and their analytical inputs. Keep comparison verification based on regeneration. Historical graph exports carry the candidate fingerprint so a reader can check the join without loading both snapshots.
+## P5 boundary
+
+- Core is the sole analytical authority. `export.py` prepares a portable presentation package from verified Core facts. Do not calculate analytical partitions, scope measurements or historical matches in TypeScript.
+- The Obsidian plugin is independently built. Preserve the separation of artifact facts, atlas representatives, the single layout model (deterministic finite settle; interactive refinement that sleeps), WebGL geometry and view-owned selection. Render on demand. No resident process, shell execution, runtime network access, second renderer or state framework.
+- Keep one directed pair per observation in the model; every pair must resolve to exactly one visible aggregate, collapsed interior or explicitly hidden pair. Never use layout geometry as semantic evidence.
+- Preserve exact side, digest, context, coverage and fixed-scope provenance. Qualify historical absence. Evidence pages are lazy; never load full canonical snapshots in the plugin.
+- Test Core export with `./test.sh --python-only`, model with `cd obsidian && npm run test:model`, and actual layout/build with `npm test` and `npm run build` after installing dependencies. Native Obsidian/WebGL acceptance is separate.
