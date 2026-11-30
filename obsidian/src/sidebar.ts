@@ -17,7 +17,7 @@ export interface SidebarHost {
     level(side: Side): number;
     communityColour(side: Side, id: string | null | undefined): string;
     fileColour(side: Side, id: string): string;
-    open(t: Target): void;
+    selectTarget(t: Target): void;
     focus(t: Target): void;
     setMode(m: Mode): void;
     clearPin(): void;
@@ -96,7 +96,7 @@ export class Sidebar {
         if (opts.meta) el(text, 'span', 'gd-nav-meta', opts.meta);
         if (opts.bar !== undefined) { const t = el(text, 'span', 'gd-nav-bar'); const f = el(t, 'span'); f.style.width = `${Math.max(2, opts.bar * 100)}%`; if (opts.dot) f.style.background = opts.dot; }
         r.title = opts.title ?? opts.label;
-        r.addEventListener('click', () => this.host.open(opts.target));
+        r.addEventListener('click', () => this.host.selectTarget(opts.target));
         r.addEventListener('dblclick', () => this.host.focus(opts.target));
         return r;
     }

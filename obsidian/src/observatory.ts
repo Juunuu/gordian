@@ -309,7 +309,7 @@ export class ObservatoryView extends ItemView implements Host {
     }
     private applyHighlight() { this.scene?.setHighlight(this.keysFor(this.target)); this.sidebar.select(targetKey(this.target)); this.legendUpdate(); }
     /** Select an object: highlight it in the map and open its dashboard. */
-    open(t: Target) {
+    selectTarget(t: Target) {
         if (!sameTarget(t, this.target)) this.save();
         this.target = t;
         this.reveal(t);
@@ -349,7 +349,7 @@ export class ObservatoryView extends ItemView implements Host {
         if (!p) { if (this.dashboard.isOpen) this.dashboard.close(); else if (this.target) { this.target = null; this.applyHighlight(); } return; }
         const t = this.pickTarget(p);
         if (!t) return;
-        this.open(t);
+        this.selectTarget(t);
         if (e.altKey) this.focus(t);
     };
     private doubleClicked = (p: Pick | null) => {

@@ -23,7 +23,7 @@ export interface Host {
     level(side: Side): number;
     communityColour(side: Side, id: string | null | undefined): string;
     fileColour(side: Side, id: string): string;
-    open(t: Target): void;
+    selectTarget(t: Target): void;
     focus(t: Target): void;
     expanded(side: Side, level: number, id: string): boolean;
     toggleExpand(side: Side, level: number, id: string): void;
@@ -107,7 +107,7 @@ export class Dashboard {
         if (f) el(b, 'span', 'gd-link-path', M.directory(f));
         if (extra) el(b, 'span', 'gd-link-extra', extra);
         b.title = f?.path ?? id;
-        b.addEventListener('click', () => this.host.open({ kind: 'file', side: o.side, id }));
+        b.addEventListener('click', () => this.host.selectTarget({ kind: 'file', side: o.side, id }));
         return b;
     }
     private paged<T>(parent: HTMLElement, items: T[], size: number, row: (parent: HTMLElement, item: T) => void) {
@@ -154,17 +154,17 @@ export class Dashboard {
             { label: 'Semantic entities', value: fmt(f.entities), hint: 'Definitions located in this file' },
         ]);
         const membership = el(body, 'div', 'gd-chips');
-        if (s.community) { const c = el(membership, 'button', 'gd-chip'); c.type = 'button'; const d = el(c, 'span', 'gd-dot'); d.style.setProperty('--gd-dot', this.host.communityColour(side, s.community.id)); el(c, 'span', undefined, s.community.label); c.title = 'Open community'; c.addEventListener('click', () => this.host.open({ kind: 'community', side, id: s.community!.id, level })); }
+        if (s.community) { const c = el(membership, 'button', 'gd-chip'); c.type = 'button'; const d = el(c, 'span', 'gd-dot'); d.style.setProperty('--gd-dot', this.host.communityColour(side, s.community.id)); el(c, 'span', undefined, s.community.label); c.title = 'Open community'; c.addEventListener('click', () => this.host.selectTarget({ kind: 'community', side, id: s.community!.id, level })); }
         for (const r of Object.keys(f.roles)) el(membership, 'span', 'gd-chip is-plain', M.roleName(r));
         el(membership, 'span', 'gd-chip is-plain', M.statusName(f.status));
         const n = this.section(body, 'Neighbourhood', 'Arrows point from the dependent file to the file it depends on. Thickness shows relationship records.');
         const item = (l: M.Link) => ({ id: l.file, label: M.fileName(o.files.get(l.file)), count: l.pair.count, dot: this.host.fileColour(side, l.file) });
-        C.ego(n, { label: M.fileName(f), dot: this.host.fileColour(side, id) }, s.ranked.filter(l => l.direction === 'in').map(item), s.ranked.filter(l => l.direction === 'out').map(item), other => this.host.open({ kind: 'file', side, id: other }));
+        C.ego(n, { label: M.fileName(f), dot: this.host.fileColour(side, id) }, s.ranked.filter(l => l.direction === 'in').map(item), s.ranked.filter(l => l.direction === 'out').map(item), other => this.host.selectTarget({ kind: 'file', side, id: other }));
         const bal = this.section(body, 'Dependency balance');
         C.stack(bal, [{ label: 'Depended on by (files)', value: s.incoming.length, cls: 'in' }, { label: 'Depends on (files)', value: s.outgoing.length, cls: 'out' }]);
         C.stack(bal, [{ label: 'Incoming records', value: s.inEvidence, cls: 'in' }, { label: 'Outgoing records', value: s.outEvidence, cls: 'out' }]);
         const by = this.section(body, 'Dependencies by community', 'Number of connected files in each community.');
-        C.ranked(by, s.byCommunity.map(c => ({ label: c.label, value: c.inPairs + c.outPairs, dot: this.host.communityColour(side, c.id), split: [c.inPairs, c.outPairs] as [number, number], action: c.id ? () => this.host.open({ kind: 'community', side, id: c.id!, level }) : undefined })), { legend: ['Depended on by', 'Depends on'], empty: 'No dependencies observed in this dependency view.' });
+        C.ranked(by, s.byCommunity.map(c => ({ label: c.label, value: c.inPairs + c.outPairs, dot: this.host.communityColour(side, c.id), split: [c.inPairs, c.outPairs] as [number, number], action: c.id ? () => this.host.selectTarget({ kind: 'community', side, id: c.id!, level }) : undefined })), { legend: ['Depended on by', 'Depends on'], empty: 'No dependencies observed in this dependency view.' });
         const ranked = this.section(body, 'Strongest connections', 'Ranked by relationship records. Select a row for the exact evidence.');
         this.paged(ranked, s.ranked, 10, (p, l) => {
             const row = el(p, 'div', 'gd-conn');
@@ -215,14 +215,14 @@ export class Dashboard {
         C.meter(grid, 'Conductance', m.conductance ?? null, fmt(m.conductance, 2), 'Boundary connections ÷ the smaller of this community’s and the rest of the workspace’s connection volume. Lower means more self-contained.');
         C.meter(grid, 'Boundary concentration', m.boundary_concentration ?? null, pct(m.boundary_concentration), 'Share of boundary dependencies passing through the single busiest member file.');
         const near = this.section(body, 'Connected communities', 'Directed dependencies between this community and its neighbours at this level.');
-        C.ranked(near, s.neighbours.map(n => ({ label: n.label, value: n.inPairs + n.outPairs, dot: this.host.communityColour(side, n.id), split: [n.inPairs, n.outPairs] as [number, number], action: n.id ? () => this.host.open({ kind: 'community', side, id: n.id!, level }) : undefined })), { legend: ['Incoming', 'Outgoing'], empty: 'No dependencies cross this community’s boundary.' });
+        C.ranked(near, s.neighbours.map(n => ({ label: n.label, value: n.inPairs + n.outPairs, dot: this.host.communityColour(side, n.id), split: [n.inPairs, n.outPairs] as [number, number], action: n.id ? () => this.host.selectTarget({ kind: 'community', side, id: n.id!, level }) : undefined })), { legend: ['Incoming', 'Outgoing'], empty: 'No dependencies cross this community’s boundary.' });
         const comp = this.section(body, 'Composition');
         const two = el(comp, 'div', 'gd-columns');
         const pk = el(two, 'div'); el(pk, 'h4', undefined, 'Packages'); C.ranked(pk, s.packages.map(x => ({ label: x.label, value: x.value })), { unit: 'files', limit: 6 });
         const md = el(two, 'div'); el(md, 'h4', undefined, 'Modules'); C.ranked(md, s.modules.map(x => ({ label: x.label, value: x.value })), { unit: 'files', limit: 6 });
         if (s.roles.length > 1) { el(comp, 'h4', undefined, 'File roles'); C.stack(comp, s.roles.map((r, n) => ({ label: r.label, value: r.value, cls: 'seq' + Math.min(n, 4) }))); }
         const big = this.section(body, 'Largest files', 'By lines of code.');
-        C.ranked(big, s.largest.map(f => ({ label: M.fileName(f), hint: f.path, value: f.lines, dot: this.host.fileColour(side, f.id), action: () => this.host.open({ kind: 'file', side, id: f.id }) })), { unit: 'lines', limit: 8 });
+        C.ranked(big, s.largest.map(f => ({ label: M.fileName(f), hint: f.path, value: f.lines, dot: this.host.fileColour(side, f.id), action: () => this.host.selectTarget({ kind: 'file', side, id: f.id }) })), { unit: 'lines', limit: 8 });
         const rec = el(body, 'div');
         void this.load(rec, () => o.record<Record<string, unknown>>('communities', g.key), r => {
             invariant(r && r.id === id, 'Missing community record');
@@ -234,7 +234,7 @@ export class Dashboard {
                 el(kinds, 'p', 'gd-note', `Internal records: ${fmt(deps.internal?.evidence_count ?? 0)} · incoming ${fmt(deps.incoming?.evidence_count ?? 0)} · outgoing ${fmt(deps.outgoing?.evidence_count ?? 0)}. Bars show boundary records only.`);
             }
             const boundary = Object.entries((r.boundary_participation as Record<string, number>) ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-            if (boundary.length) { const b = this.section(rec, 'Boundary files', 'Members with the most dependencies crossing the boundary.'); C.ranked(b, boundary.map(([f, v]) => ({ label: M.fileName(o.files.get(f), f.slice(0, 10)), hint: o.files.get(f)?.path, value: v, dot: colour, action: () => this.host.open({ kind: 'file', side, id: f }) })), { unit: 'deps', limit: 8 }); }
+            if (boundary.length) { const b = this.section(rec, 'Boundary files', 'Members with the most dependencies crossing the boundary.'); C.ranked(b, boundary.map(([f, v]) => ({ label: M.fileName(o.files.get(f), f.slice(0, 10)), hint: o.files.get(f)?.path, value: v, dot: colour, action: () => this.host.selectTarget({ kind: 'file', side, id: f }) })), { unit: 'deps', limit: 8 }); }
             const cov = r.coverage as Record<string, number> | undefined;
             if (cov && Object.keys(cov).length) {
                 const c = this.section(rec, 'Coverage', 'References examined while extracting this community’s relationships.');
@@ -246,7 +246,7 @@ export class Dashboard {
         if (level > 0) {
             const children = o.facts.levels[level - 1].filter(c => c.members.some(i => g.members.includes(i)));
             const sub = this.section(body, 'Sub-communities');
-            C.ranked(sub, children.map(c => ({ label: c.label, value: c.members.length, dot: colour, action: () => this.host.open({ kind: 'community', side, id: c.id, level: level - 1 }) })), { unit: 'files', limit: 12 });
+            C.ranked(sub, children.map(c => ({ label: c.label, value: c.members.length, dot: colour, action: () => this.host.selectTarget({ kind: 'community', side, id: c.id, level: level - 1 }) })), { unit: 'files', limit: 12 });
         }
         const mem = this.section(body, 'Member files');
         this.paged(mem, [...g.members].sort((a, b) => (o.files.get(a)?.path ?? a).localeCompare(o.files.get(b)?.path ?? b)), 12, (p, i) => this.fileLink(p, o, i, fmt(o.files.get(i)?.lines) + ' lines'));
@@ -289,7 +289,7 @@ export class Dashboard {
         const cols = el(files, 'div', 'gd-columns');
         for (const [title, ids, g] of [['A · ' + (ga?.label ?? ''), sideA, ca], ['B · ' + (gb?.label ?? ''), sideB, cb]] as const) {
             const c = el(cols, 'div'); el(c, 'h4', undefined, title);
-            C.ranked(c, [...ids].sort((x, y) => (part[y] ?? 0) - (part[x] ?? 0)).map(i => ({ label: M.fileName(o.files.get(i)), hint: o.files.get(i)?.path, value: part[i] ?? 0, dot: this.host.communityColour(o.side, g), action: () => this.host.open({ kind: 'file', side: o.side, id: i }) })), { limit: 8 });
+            C.ranked(c, [...ids].sort((x, y) => (part[y] ?? 0) - (part[x] ?? 0)).map(i => ({ label: M.fileName(o.files.get(i)), hint: o.files.get(i)?.path, value: part[i] ?? 0, dot: this.host.communityColour(o.side, g), action: () => this.host.selectTarget({ kind: 'file', side: o.side, id: i }) })), { limit: 8 });
         }
         const edges = this.section(body, 'Crossing dependencies', 'Select one to inspect its relationship records.');
         const list: { dir: 'A → B' | 'B → A'; pair: Pair }[] = [];
@@ -323,7 +323,7 @@ export class Dashboard {
         C.meter(grid, 'Conductance', m.conductance as number | null, fmt(m.conductance as number | null, 2), 'Boundary connections relative to the smaller connection volume. Lower is more self-contained.');
         const comms = this.section(body, 'Related communities');
         const chips = el(comms, 'div', 'gd-chips');
-        for (const c of r.communities as string[]) { const g = o.facts.levels[o.facts.level]?.find(x => x.id === c); const b = el(chips, 'button', 'gd-chip'); b.type = 'button'; const d = el(b, 'span', 'gd-dot'); d.style.setProperty('--gd-dot', this.host.communityColour(o.side, c)); el(b, 'span', undefined, g?.label ?? c.slice(0, 12)); if (g) b.addEventListener('click', () => this.host.open({ kind: 'community', side: o.side, id: c, level: o.facts.level })); }
+        for (const c of r.communities as string[]) { const g = o.facts.levels[o.facts.level]?.find(x => x.id === c); const b = el(chips, 'button', 'gd-chip'); b.type = 'button'; const d = el(b, 'span', 'gd-dot'); d.style.setProperty('--gd-dot', this.host.communityColour(o.side, c)); el(b, 'span', undefined, g?.label ?? c.slice(0, 12)); if (g) b.addEventListener('click', () => this.host.selectTarget({ kind: 'community', side: o.side, id: c, level: o.facts.level })); }
         const prim = this.section(body, 'Primary review files', 'The files this island asks you to review.');
         this.paged(prim, s.members, 10, (p, i) => this.fileLink(p, o, i, fmt(o.files.get(i)?.lines) + ' lines'));
         const ctx = this.section(body, 'Surrounding context', 'Files outside the island connected to its members. Context only — not part of the review scope.');
@@ -553,7 +553,7 @@ export class Dashboard {
             const s = this.section(body, 'Rediscovered islands', evo.limitation ?? 'Independently rediscovered in the current snapshot; membership answers a different question than the fixed scope.');
             for (const isl of evo.islands) { el(s, 'p', 'gd-note', `${plural(isl.members.length, 'file')}, ${isl.intersection} shared with the fixed scope`); this.paged(s, isl.members, 8, (p, i) => this.fileLink(p, a, i)); }
         }
-        if (this.host.comparisons.length > 1) { const other = this.section(body, 'Other comparisons'); const row = el(other, 'div', 'gd-row'); this.host.comparisons.forEach((x, n) => { if (n !== index) button(row, { label: x.scope.kind === 'workspace' ? 'Whole workspace' : `Fixed ${x.scope.kind}`, icon: 'git-compare', action: () => this.host.open({ kind: 'history', index: n }) }); }); }
+        if (this.host.comparisons.length > 1) { const other = this.section(body, 'Other comparisons'); const row = el(other, 'div', 'gd-row'); this.host.comparisons.forEach((x, n) => { if (n !== index) button(row, { label: x.scope.kind === 'workspace' ? 'Whole workspace' : `Fixed ${x.scope.kind}`, icon: 'git-compare', action: () => this.host.selectTarget({ kind: 'history', index: n }) }); }); }
         const tech = details(body, 'Technical details');
         this.kv(tech, [['Comparison', c.comparison_id], ['Baseline snapshot', c.before_snapshot], ['Current snapshot', c.after_snapshot], ['Comparability', c.compatibility.status], ['Analyses', c.analysis_ids.map(x => x ?? 'none').join(' / ')]]);
     }
