@@ -1,6 +1,6 @@
 import { ItemView, WorkspaceLeaf, TFile, Notice } from 'obsidian';
 import { ArtifactStore, Observation, Comparison, Side, Reader, pairKey, invariant } from './artifacts';
-import { Atlas, Mode, CutState, buildCut, buildDelta, groupKey, palette, NEUTRAL, Vec } from './atlas';
+import { Atlas, Mode, CutState, buildCut, buildDelta, groupKey, palette, NEUTRAL, Vec, isExpanded } from './atlas';
 import { LayoutJob, layoutInput } from './layout';
 import { Physics, Positions } from './physics';
 import { Scene, Pick, Settings } from './scene';
@@ -11,13 +11,15 @@ import { Investigation, handoff, comparisonHandoff } from './handoff';
 import * as M from './metrics';
 import { el, button, toggle, check, menu, fmt, plural } from './ui';
 export const VIEW = 'gordian-observatory';
-type Snapshot = { mode: Mode; state: CutState; pin: Pin | null; camera: CameraState; target: Target | null };
+type Snapshot = { mode: Mode; state: CutState; pin: Pin | null; camera: CameraState; returnCamera: CameraState | null; target: Target | null };
 type Prefs = { light: boolean | null; glow: boolean; reduced: boolean | null; lowQuality: boolean; stars: boolean; size: 'uniform' | 'lines'; semantic: boolean; legend: boolean; sidebar: boolean };
 const PREFS = 'gordian-observatory-preferences';
 const DEFAULT_PREFS: Prefs = { light: null, glow: true, reduced: null, lowQuality: false, stars: true, size: 'uniform', semantic: true, legend: true, sidebar: true };
-const copyState = (s: CutState): CutState => ({ ...s, expanded: new Set(s.expanded), auto: new Set(s.auto), roles: new Set(s.roles), scope: s.scope ? new Set(s.scope) : null });
+const copyState = (s: CutState): CutState => ({ ...s, manual: new Map(s.manual), auto: new Set(s.auto), roles: new Set(s.roles), scope: s.scope ? new Set(s.scope) : null });
 const allRoles = (obs: Partial<Record<Side, Observation>>) => [...new Set(Object.values(obs).flatMap(o => o.facts.files.flatMap(f => Object.keys(f.roles))))].sort();
-const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a && { ...a, pairs: undefined }) === JSON.stringify(b && { ...b, pairs: undefined });
+const dependencyIdentity = (side: Side, pair: { source: string; target: string }) => side + ':' + pairKey(pair.source, pair.target);
+const targetIdentity = (t: Target | null) => t?.kind === 'edge' ? 'edge:' + t.pairs.map(p => dependencyIdentity(p.side, p.pair)).sort().join(',') : JSON.stringify(t);
+const sameTarget = (a: Target | null, b: Target | null) => targetIdentity(a) === targetIdentity(b);
 
 /** Owns one open view and one loaded export generation. It never executes Gordian. */
 export class ObservatoryView extends ItemView implements Host {
@@ -42,12 +44,15 @@ export class ObservatoryView extends ItemView implements Host {
     private atlas: Atlas | null = null;
     private owner = new Map<string, string>(); // side+file → representative key
     private colours: Partial<Record<Side, Map<string, { colour: string }>>> = {};
+    private chromeState: { mode: Mode; level: number; pin: Pin | null; boundaryOnly: boolean } | null = null;
+    private legendKey = '';
+    private paletteLevel: Partial<Record<Side, number>> = {};
+    private hoverIdentity: string | null = null;
     private job = new LayoutJob();
     private epoch = 0;
     private closed = false;
     private target: Target | null = null;
-    private state: CutState = { level: 0, expanded: new Set(), auto: new Set(), roles: new Set(), includeInactive: true, scope: null, boundaryOnly: false, size: 'uniform', allFiles: false };
-    private blocked = new Set<string>();
+    private state: CutState = { level: 0, manual: new Map(), auto: new Set(), roles: new Set(), includeInactive: true, scope: null, boundaryOnly: false, size: 'uniform', allFiles: false };
     private back: Snapshot[] = [];
     private forward: Snapshot[] = [];
     private returnCamera: CameraState | null = null;
@@ -163,6 +168,7 @@ export class ObservatoryView extends ItemView implements Host {
         this.job.stop(); this.dashboard.clear(); this.store?.close();
         this.store = null; this.obs = {}; this.comparisons = []; this.physics = {}; this.atlas = null;
         this.scene?.dispose(); this.scene = null;
+        this.chromeState = null; this.legendKey = ''; this.paletteLevel = {}; this.hoverIdentity = null;
         this.root.classList.add('gd-is-loading');
         this.showLoading('Opening the observatory', 'Checking the export and its captured observations…');
         let store: ArtifactStore | null = null;
@@ -185,8 +191,8 @@ export class ObservatoryView extends ItemView implements Host {
             const ap = await this.job.run(layoutInput(a.facts, anchors));
             if (e !== this.epoch || this.closed) return;
             this.physics.after = new Physics(layoutInput(a.facts), ap);
-            this.mode = 'after'; this.pin = null; this.target = null; this.back = []; this.forward = []; this.returnCamera = null; this.blocked.clear();
-            this.state = { level: a.facts.level, expanded: new Set(), auto: new Set(), roles: new Set(allRoles(this.obs)), includeInactive: true, scope: null, boundaryOnly: false, size: this.prefs.size, allFiles: false };
+            this.mode = 'after'; this.pin = null; this.target = null; this.back = []; this.forward = []; this.returnCamera = null;
+            this.state = { level: a.facts.level, manual: new Map(), auto: new Set(), roles: new Set(allRoles(this.obs)), includeInactive: true, scope: null, boundaryOnly: false, size: this.prefs.size, allFiles: false };
             this.colours = { after: palette(a.facts, a.facts.level), ...b ? { before: palette(b.facts, b.facts.level) } : {} };
             this.scene = new Scene(this.stage, this.settings(), { frame: this.frameHook, click: this.clicked, dblclick: this.doubleClicked, hover: this.hovered, drag: this.dragged, camera: this.cameraMoved, failure: s => this.message(s) });
             this.stage.insertBefore(this.scene.canvas, this.stage.firstChild);
@@ -232,18 +238,24 @@ export class ObservatoryView extends ItemView implements Host {
         const o = this.obs[this.side()], scene = this.scene;
         if (!o || !scene) return;
         const state = { ...this.state, scope: this.scopeFor(o.side) };
-        this.colours[o.side] = palette(o.facts, this.level(o.side));
-        const atlas = this.mode === 'delta' ? buildDelta(this.obs.before!.facts, this.obs.after!.facts, this.comparisons[0], state, this.scopeFor('before'), this.scopeFor('after')) : buildCut(o.facts, state, o.side);
+        const level = this.level(o.side);
+        if (this.paletteLevel[o.side] !== level) { this.colours[o.side] = palette(o.facts, level); this.paletteLevel[o.side] = level; }
+        const atlas = this.mode === 'delta' ? buildDelta(this.obs.before!.facts, this.obs.after!.facts, this.comparisons[0], state, this.scopeFor('before'), this.scopeFor('after')) : buildCut(o.facts, state, o.side, o.owners);
         const seams = { before: this.exactSeam('before'), after: this.exactSeam('after') };
         if (seams.before || seams.after) for (const edge of atlas.edges) edge.relevant = edge.pairs.some(p => seams[p.side]?.has(pairKey(p.pair.source, p.pair.target)) ?? (this.pin?.side !== p.side && edge.relevant));
         this.atlas = atlas;
+        this.hoverIdentity = null; this.card.hidden = true;
         this.owner.clear();
         for (const n of atlas.nodes) for (const m of n.members) this.owner.set(n.side + m, n.key);
         const sources: Partial<Record<Side, { index: Map<string, number>; xyz: Float32Array }>> = {};
         for (const s of ['before', 'after'] as const) if (this.physics[s]) sources[s] = this.physics[s]!;
-        scene.setAtlas(atlas, sources);
+        scene.setAtlas(atlas, sources, this.keysFor(this.target));
         this.applyHighlight();
-        this.chrome();
+        const previous = this.chromeState;
+        if (!previous || previous.mode !== this.mode || previous.level !== this.state.level || previous.pin !== this.pin || previous.boundaryOnly !== this.state.boundaryOnly) {
+            this.chromeState = { mode: this.mode, level: this.state.level, pin: this.pin, boundaryOnly: this.state.boundaryOnly };
+            this.chrome();
+        }
     }
     private chrome() {
         const o = this.obs[this.side()]!, levels = o.facts.levels.length, level = this.level(o.side);
@@ -263,12 +275,14 @@ export class ObservatoryView extends ItemView implements Host {
             toggle(button(this.pinChip, { label: 'Show only dependencies crossing the boundary', text: 'Boundary only', cls: 'gd-small', action: () => this.setBoundaryOnly(!this.state.boundaryOnly) }), this.state.boundaryOnly);
             button(this.pinChip, { label: 'Clear pinned scope', icon: 'x', text: null, cls: 'gd-quiet gd-small', action: () => this.clearPin() });
         }
-        this.legendUpdate();
         this.sidebar.refresh();
     }
     private legendUpdate() {
         const l = this.legend;
         if (!l) return;
+        const key = JSON.stringify([this.prefs.legend, !!this.atlas, this.mode, this.state.size, !!this.target]);
+        if (key === this.legendKey) return;
+        this.legendKey = key;
         l.replaceChildren();
         l.hidden = !this.prefs.legend || !this.atlas;
         if (l.hidden) return;
@@ -289,27 +303,35 @@ export class ObservatoryView extends ItemView implements Host {
     fileColour(side: Side, id: string) {
         const o = this.obs[side], f = o?.files.get(id);
         if (!o || !f || f.isolated) return NEUTRAL;
-        const g = M.owners(o.facts, this.level(side)).get(id);
+        const g = o.owners[this.level(side)]?.get(id);
         return this.communityColour(side, g?.id);
     }
 
     // ── Selection ──────────────────────────────────────────────────────────
-    private keysFor(t: Target | null): { nodes: Set<string>; edge: string | null } {
+    private keysFor(t: Target | null): { nodes: Set<string>; edges: Set<string> } {
         const nodes = new Set<string>(), atlas = this.atlas;
-        if (!t || !atlas) return { nodes, edge: null };
-        const files = (side: Side, ids: Iterable<string>) => { const s = this.mode === 'delta' ? 'after' : side; for (const i of ids) { const k = this.owner.get(s + i) ?? (this.mode === 'delta' && side === 'before' ? this.owner.get('before' + i) : undefined); if (k) nodes.add(k); } };
+        if (!t || !atlas) return { nodes, edges: new Set() };
+        const files = (side: Side, ids: Iterable<string>) => { for (const i of ids) { const mapped = this.mode === 'delta' && side === 'before' ? this.comparisons[0]?.file_correspondence[i] : undefined; const k = mapped ? this.owner.get('after' + mapped) ?? this.owner.get('before' + i) : this.owner.get(side + i); if (k) nodes.add(k); } };
         switch (t.kind) {
-            case 'file': files(t.side, [this.mode === 'delta' && t.side === 'before' ? this.comparisons[0]?.file_correspondence[t.id] ?? t.id : t.id]); break;
-            case 'community': { const key = groupKey(t.level, t.id); if (atlas.nodes.some(n => n.key === key)) nodes.add(key); else { const g = this.obs[t.side]?.facts.levels[t.level]?.find(c => c.id === t.id); if (g) files(t.side, g.members); } break; }
+            case 'file': files(t.side, [t.id]); break;
+            case 'community': { const key = groupKey(t.level, t.id); if (atlas.nodes.some(n => n.key === key && n.side === t.side)) nodes.add(key); else { const g = this.obs[t.side]?.facts.levels[t.level]?.find(c => c.id === t.id); if (g) files(t.side, g.members); } break; }
             case 'scope': { const s = this.obs[t.side]?.facts.scopes.find(x => x.key === t.key); if (s) files(t.side, s.members); break; }
-            case 'pair': files(t.side, [t.source, t.target]); break;
-            case 'edge': return { nodes, edge: t.key };
+            case 'pair': {
+                const identity = dependencyIdentity(t.side, { source: t.source, target: t.target });
+                const edges = new Set(atlas.edges.filter(e => e.pairs.some(p => dependencyIdentity(p.side, p.pair) === identity)).map(e => e.key));
+                return { nodes, edges };
+            }
+            case 'edge': {
+                const selected = new Set(t.pairs.map(p => dependencyIdentity(p.side, p.pair)));
+                const edges = new Set(atlas.edges.filter(e => e.pairs.some(p => selected.has(dependencyIdentity(p.side, p.pair)))).map(e => e.key));
+                return { nodes, edges };
+            }
         }
-        return { nodes, edge: null };
+        return { nodes, edges: new Set() };
     }
     private applyHighlight() { this.scene?.setHighlight(this.keysFor(this.target)); this.sidebar.select(targetKey(this.target)); this.legendUpdate(); }
     /** Select an object: highlight it in the map and open its dashboard. */
-    open(t: Target) {
+    selectTarget(t: Target) {
         if (!sameTarget(t, this.target)) this.save();
         this.target = t;
         this.reveal(t);
@@ -318,12 +340,20 @@ export class ObservatoryView extends ItemView implements Host {
     }
     /** Makes a target representable in the current cut without moving the camera. */
     private reveal(t: Target) {
-        if ((t.kind === 'file' || t.kind === 'community' || t.kind === 'scope') && this.mode !== 'delta' && t.side !== this.side()) { this.mode = t.side; this.render(); }
-        if (t.kind === 'file') {
-            const f = this.obs[t.side]?.files.get(t.id);
-            if (f && !Object.keys(f.roles).some(r => this.state.roles.has(r))) { Object.keys(f.roles).forEach(r => this.state.roles.add(r)); this.render(); }
-            if (f && f.status === 'inactive' && !this.state.includeInactive) { this.state.includeInactive = true; this.render(); }
+        let changed = false;
+        if ((t.kind === 'file' || t.kind === 'community' || t.kind === 'scope' || t.kind === 'pair') && this.mode !== 'delta' && t.side !== this.side()) {
+            this.mode = t.side; this.state.manual.clear(); this.state.auto.clear(); changed = true;
         }
+        if (t.kind === 'file' || t.kind === 'pair') for (const id of t.kind === 'file' ? [t.id] : [t.source, t.target]) {
+            const o = this.obs[t.side], f = o?.files.get(id);
+            if (f && !Object.keys(f.roles).some(r => this.state.roles.has(r))) { Object.keys(f.roles).forEach(r => this.state.roles.add(r)); changed = true; }
+            if (f && f.status === 'inactive' && !this.state.includeInactive) { this.state.includeInactive = true; changed = true; }
+            if (o && this.mode !== 'delta') for (let l = 0; l <= this.level(t.side); l++) {
+                const g = o.owners[l]?.get(id);
+                if (g && g.members.length > 1) { const k = groupKey(l, g.id); if (this.state.manual.get(k) !== true) { this.state.manual.set(k, true); changed = true; } }
+            }
+        }
+        if (changed) this.render();
     }
     focus(t: Target) {
         const scene = this.scene;
@@ -349,24 +379,27 @@ export class ObservatoryView extends ItemView implements Host {
         if (!p) { if (this.dashboard.isOpen) this.dashboard.close(); else if (this.target) { this.target = null; this.applyHighlight(); } return; }
         const t = this.pickTarget(p);
         if (!t) return;
-        this.open(t);
+        this.selectTarget(t);
         if (e.altKey) this.focus(t);
     };
     private doubleClicked = (p: Pick | null) => {
         if (!p || p.kind !== 'node') return;
         const n = p.value;
-        if (n.kind === 'community' && n.level !== null) { this.toggleExpand(n.side, n.level, n.id); this.focus({ kind: 'community', side: n.side, id: n.id, level: n.level }); }
+        if (n.kind === 'community' && n.level !== null) { this.toggleExpand(n.side, n.level, n.id); }
         else { const t = this.pickTarget(p); if (t) this.focus(t); }
     };
     private pickTarget(p: Pick): Target | null {
-        if (p.kind === 'edge') return { kind: 'edge', key: p.value.key, pairs: p.value.pairs, status: p.value.status };
+        if (p.kind === 'edge') return { kind: 'edge', pairs: p.value.pairs, status: p.value.status };
         const n = p.value;
         if (n.kind === 'community' && n.level !== null) return { kind: 'community', side: n.side, id: n.id, level: n.level };
         return { kind: 'file', side: n.ghost ? 'before' : n.side, id: n.id };
     }
     private hovered = (p: Pick | null, x: number, y: number) => {
         const c = this.card;
-        if (!p || this.drag) { c.hidden = true; return; }
+        if (!p || this.drag) { c.hidden = true; this.hoverIdentity = null; return; }
+        const identity = p.kind + ':' + p.value.key;
+        if (this.hoverIdentity !== identity) {
+        this.hoverIdentity = identity;
         c.replaceChildren();
         if (p.kind === 'edge') {
             const e = p.value;
@@ -376,8 +409,8 @@ export class ObservatoryView extends ItemView implements Host {
             const n = p.value, o = this.obs[n.side]!;
             el(c, 'strong', undefined, n.label);
             if (n.kind === 'community') {
-                const lines = n.members.reduce((s, i) => s + (o.files.get(i)?.lines ?? 0), 0);
-                el(c, 'span', undefined, `${plural(n.members.length, 'file')} · ${fmt(lines)} lines`);
+                const measured = M.sourceLines(n.members.map(i => o.files.get(i)));
+                el(c, 'span', undefined, `${plural(n.members.length, 'file')} · ${fmt(measured.lines)} lines${measured.unavailable ? ' (incomplete source)' : ''}`);
                 el(c, 'small', undefined, 'Click for details · double-click to expand');
             } else {
                 const f = o.files.get(n.id)!;
@@ -386,6 +419,7 @@ export class ObservatoryView extends ItemView implements Host {
                 if (n.status && n.status !== 'unchanged') el(c, 'span', 'gd-tag', M.historyName(n.status));
                 if (n.ghost) el(c, 'span', 'gd-tag', 'Baseline only');
             }
+        }
         }
         c.hidden = false;
         const w = this.stage.clientWidth, h = this.stage.clientHeight;
@@ -396,7 +430,7 @@ export class ObservatoryView extends ItemView implements Host {
     private frameHook = (_now: number) => {
         let moved = false;
         const sides: Side[] = this.mode === 'delta' ? ['before', 'after'] : [this.side()];
-        for (const s of sides) if (this.physics[s]?.step(7)) moved = true;
+        for (const s of sides) if (this.physics[s]?.step()) moved = true;
         return moved;
     };
     private dragged = (phase: 'start' | 'move' | 'end', node: { side: Side; members: string[] }, delta: Vec) => {
@@ -412,6 +446,7 @@ export class ObservatoryView extends ItemView implements Host {
     // ── Semantic zoom ──────────────────────────────────────────────────────
     private cameraMoved = () => {
         this.card.hidden = true;
+        if (this.closed) return;
         if (this.semanticTimer) window.clearTimeout(this.semanticTimer);
         this.semanticTimer = window.setTimeout(() => { this.semanticTimer = 0; this.semantic(); }, 220);
     };
@@ -420,27 +455,34 @@ export class ObservatoryView extends ItemView implements Host {
     private semantic() {
         const scene = this.scene;
         if (!scene || !this.prefs.semantic || this.mode === 'delta' || this.state.allFiles || this.closed) return;
-        let changed = false;
-        for (const c of scene.communityScreens()) {
-            if (this.state.auto.has(c.key) && c.px < 90) { this.state.auto.delete(c.key); changed = true; }
-            else if (this.blocked.has(c.key) && c.px < 90) this.blocked.delete(c.key);
-            else if (!this.state.auto.has(c.key) && !this.state.expanded.has(c.key) && !this.blocked.has(c.key) && c.onScreen && c.px > 165) { this.state.auto.add(c.key); changed = true; }
+        const side = this.side(), o = this.obs[side];
+        if (!o) return;
+        const threshold = Math.max(48, Math.min(105, scene.canvas.clientHeight * .12));
+        const candidates = o.facts.levels.slice(0, this.level(side) + 1).flatMap((groups, level) => groups.filter(g => g.members.length > 1).map(g => ({ key: groupKey(level, g.id), members: g.members })));
+        const next = new Set<string>();
+        for (const c of scene.communityScreens(side, candidates)) {
+            if (!this.state.manual.has(c.key) && c.onScreen && c.px >= threshold * (this.state.auto.has(c.key) ? .55 : 1)) next.add(c.key);
         }
-        if (changed) this.render();
+        if (next.size !== this.state.auto.size || [...next].some(k => !this.state.auto.has(k))) { this.state.auto = next; this.render(); }
     }
 
     // ── State changes ──────────────────────────────────────────────────────
-    expanded(side: Side, level: number, id: string) { const k = groupKey(level, id); return side === this.side() && (this.state.expanded.has(k) || this.state.auto.has(k) || this.state.allFiles); }
+    expanded(side: Side, level: number, id: string) { const k = groupKey(level, id); return side === this.side() && isExpanded(this.state, k); }
     toggleExpand(side: Side, level: number, id: string) {
         this.save();
         const o = this.obs[side], k = groupKey(level, id);
-        if (this.expanded(side, level, id)) { this.state.expanded.delete(k); if (this.state.auto.delete(k)) this.blocked.add(k); }
-        else if (o) {
-            if (side !== this.side() && this.mode !== 'delta') this.mode = side;
-            this.state.expanded.add(k);
-            // Open ancestors so the community is actually visible.
-            const g = o.facts.levels[level].find(c => c.id === id)!;
-            for (let l = level + 1; l <= this.level(side); l++) { const p = o.facts.levels[l].find(c => c.members.includes(g.members[0])); if (p && p.members.length > 1) this.state.expanded.add(groupKey(l, p.id)); }
+        if (!o || this.mode === 'delta') return;
+        if (side !== this.side()) { this.mode = side; this.state.manual.clear(); this.state.auto.clear(); }
+        const g = o.facts.levels[level]?.find(c => c.id === id);
+        if (!g) return;
+        const open = !this.expanded(side, level, id);
+        this.state.allFiles = false;
+        this.state.manual.set(k, open);
+        if (open) {
+            // Explicit exploration exposes files, while neighbours stay aggregated.
+            for (let l = 0; l <= this.level(side); l++) {
+                for (const i of g.members) { const p = o.owners[l]?.get(i); if (p && p.members.length > 1) this.state.manual.set(groupKey(l, p.id), true); }
+            }
         }
         this.render();
     }
@@ -448,7 +490,7 @@ export class ObservatoryView extends ItemView implements Host {
         const o = this.obs[this.side()];
         if (!o || level < 0 || level >= o.facts.levels.length || level === this.state.level) return;
         this.save();
-        this.state.level = level; this.state.expanded.clear(); this.state.auto.clear(); this.blocked.clear();
+        this.state.level = level; this.state.manual.clear(); this.state.auto.clear();
         if (this.target?.kind === 'community') { this.target = null; this.dashboard.clear(); }
         this.render();
     }
@@ -456,14 +498,15 @@ export class ObservatoryView extends ItemView implements Host {
         if (mode === this.mode || (!this.obs.before && mode !== 'after')) return;
         this.save();
         this.mode = mode;
+        this.state.manual.clear(); this.state.auto.clear();
         this.render();
-        if (this.target) { if (this.keysFor(this.target).nodes.size === 0 && this.target.kind !== 'history' && this.target.kind !== 'edge') { this.target = null; this.dashboard.clear(); } this.applyHighlight(); }
+        if (this.target) { const selected = this.keysFor(this.target); if (!selected.nodes.size && !selected.edges.size && this.target.kind !== 'history' && this.target.kind !== 'diagnostics') { this.target = null; this.dashboard.clear(); } this.applyHighlight(); }
     }
     private setSpatial(spatial: boolean) { const s = this.scene; if (!s || s.navigation.spatial === spatial) return; s.navigation.setSpatial(spatial); this.toolbar.querySelectorAll<HTMLElement>('[data-dim]').forEach(b => toggle(b, (b.dataset.dim === '3d') === spatial)); s.invalidate(); }
     pinScope(p: Pin) { this.save(); this.pin = p; this.state.boundaryOnly = p.kind === 'seam'; this.render(); this.sidebar.show('pinned'); }
     pinHistory(index: number) { const c = this.comparisons[index]; if (!c) return; this.pinScope({ label: c.scope.kind === 'workspace' ? 'Whole workspace comparison' : `Fixed ${c.scope.kind} comparison`, kind: 'historical', id: c.scope.id, side: 'before', members: c.scope.before, comparisonIndex: index, investigation: null }); this.setMode('delta'); }
     clearPin() { this.save(); this.pin = null; this.state.boundaryOnly = false; this.render(); }
-    setBoundaryOnly(v: boolean) { this.state.boundaryOnly = v; this.render(); }
+    setBoundaryOnly(v: boolean) { if (v !== this.state.boundaryOnly) { this.save(); this.state.boundaryOnly = v; this.render(); } }
     addFile(side: Side, id: string) {
         const old = this.pin?.kind === 'files' && this.pin.side === side ? this.pin.members : [];
         const members = [...new Set([...old, id])].sort();
@@ -474,16 +517,18 @@ export class ObservatoryView extends ItemView implements Host {
     }
 
     // ── History ────────────────────────────────────────────────────────────
-    private snapshot(): Snapshot | null { return this.scene ? { mode: this.mode, state: copyState(this.state), pin: this.pin ? { ...this.pin, members: [...this.pin.members] } : null, camera: this.scene.navigation.state(), target: this.target } : null; }
+    private snapshot(): Snapshot | null { return this.scene ? { mode: this.mode, state: copyState(this.state), pin: this.pin ? { ...this.pin, members: [...this.pin.members] } : null, camera: this.scene.navigation.state(), returnCamera: this.returnCamera, target: this.target } : null; }
     private save() { const h = this.snapshot(); if (h) { this.back.push(h); if (this.back.length > 100) this.back.shift(); this.forward = []; } }
     private navigate(forward: boolean) {
         const from = forward ? this.forward : this.back, to = forward ? this.back : this.forward, e = from.pop(), now = this.snapshot();
         if (!e || !now) return;
         to.push(now);
-        this.mode = e.mode; this.state = copyState(e.state); this.pin = e.pin; this.target = e.target; this.returnCamera = null;
+        if (this.semanticTimer) { window.clearTimeout(this.semanticTimer); this.semanticTimer = 0; }
+        this.mode = e.mode; this.state = copyState(e.state); this.pin = e.pin; this.target = e.target; this.returnCamera = e.returnCamera;
         this.render();
         this.scene?.navigation.restore(e.camera);
         if (e.target) this.dashboard.open(e.target); else this.dashboard.clear();
+        this.toolbar.querySelectorAll<HTMLElement>('[data-dim]').forEach(b => toggle(b, (b.dataset.dim === '3d') === e.camera.spatial));
         this.applyHighlight();
     }
 
@@ -522,6 +567,7 @@ export class ObservatoryView extends ItemView implements Host {
         if (this.semanticTimer) window.clearTimeout(this.semanticTimer);
         this.dashboard?.clear(); this.store?.close(); this.store = null;
         this.scene?.dispose(); this.scene = null;
+        this.chromeState = null; this.legendKey = ''; this.paletteLevel = {}; this.hoverIdentity = null;
         this.obs = {}; this.comparisons = []; this.physics = {}; this.atlas = null; this.pin = null; this.target = null; this.back = []; this.forward = [];
         this.media?.removeEventListener('change', this.applySettings);
         this.root?.removeEventListener('keydown', this.keys);

@@ -4,12 +4,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { ArtifactStore, validateOverview, validateComparison, pairKey } = require(path.join(process.env.COMPILED, 'artifacts.js'));
-const { buildCut, buildDelta, groupKey, palette } = require(path.join(process.env.COMPILED, 'atlas.js'));
+const { buildCut, buildDelta, groupKey, palette, isExpanded } = require(path.join(process.env.COMPILED, 'atlas.js'));
 const { handoff, comparisonHandoff, quote } = require(path.join(process.env.COMPILED, 'handoff.js'));
 const M = require(path.join(process.env.COMPILED, 'metrics.js'));
 const fixture = process.env.FIXTURE;
 function reader(name, mutate) { const root = path.join(fixture, name, 'gordian'); let reads = 0, bytes = 0; return { get reads() { return reads; }, get bytes() { return bytes; }, async read(p, max) { let b = await fs.readFile(path.join(root, p)); if (mutate) b = mutate(p, b); assert.ok(b.length <= max); reads++; bytes += b.length; return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } }; }
-const state = o => ({ level: o.level, expanded: new Set(), auto: new Set(), roles: new Set(o.files.flatMap(f => Object.keys(f.roles))), includeInactive: true, scope: null, boundaryOnly: false, size: 'uniform', allFiles: false });
+const state = o => ({ level: o.level, manual: new Map(), auto: new Set(), roles: new Set(o.files.flatMap(f => Object.keys(f.roles))), includeInactive: true, scope: null, boundaryOnly: false, size: 'uniform', allFiles: false });
 async function open(name) { const r = reader(name), s = await ArtifactStore.open(r), o = await s.observation('after'); return { r, s, o }; }
 const conserved = (a, total) => assert.equal(a.edges.reduce((n, e) => n + e.pairs.length, 0) + a.internal + a.hidden, total);
 
@@ -43,7 +43,7 @@ test('every display cut (explicit, semantic and full expansion) conserves each d
         const { s, o } = await open(name), f = o.facts;
         for (let round = 0; round < 12; round++) {
             const st = state(f);
-            for (const [l, groups] of f.levels.entries()) for (const g of groups) { if ((round + g.members.length + l) % 3 === 0) st.expanded.add(groupKey(l, g.id)); if ((round + g.members.length) % 5 === 1) st.auto.add(groupKey(l, g.id)); }
+            for (const [l, groups] of f.levels.entries()) for (const g of groups) { if ((round + g.members.length + l) % 3 === 0) st.manual.set(groupKey(l, g.id), true); if ((round + g.members.length) % 5 === 1) st.auto.add(groupKey(l, g.id)); }
             st.includeInactive = round % 2 === 0; st.allFiles = round % 4 === 0; st.size = round % 2 ? 'lines' : 'uniform';
             const a = buildCut(f, st);
             const flat = a.nodes.flatMap(n => n.members);
@@ -176,14 +176,63 @@ if (process.env.LAYOUT === '1') {
         const before = ph.position(3).slice(), held = [3, 4];
         const starts = held.map(f => ph.position(f));
         ph.hold(held, f => { const s0 = starts[held.indexOf(f)]; return [s0[0] + 40, s0[1] - 25, s0[2]]; });
-        assert.equal(ph.awake, true);
-        for (let i = 0; i < 20; i++) ph.step(50);
+        assert.equal(ph.awake, false);
+        for (let i = 0; i < 20; i++) assert.equal(ph.step(), false, 'dragging never ticks the workspace');
         assert.deepEqual(ph.position(3).map(v => +v.toFixed(3)), [before[0] + 40, before[1] - 25, before[2]].map(v => +Math.fround(v).toFixed(3)), 'held file stays under the pointer');
         ph.release();
-        let steps = 0; while (ph.awake && steps < 500) { ph.step(50); steps++; }
+        assert.equal(ph.awake, true);
+        let steps = 0; while (ph.awake && steps < 500) { ph.step(); steps++; }
         assert.equal(ph.awake, false, 'returns to sleep');
         for (let i = 0; i < ph.ids.length * 3; i++) assert.ok(Number.isFinite(ph.xyz[i]));
         console.log(JSON.stringify({ settleSteps: steps }));
         s.close();
     });
 }
+
+test('explicit expansion and collapse take precedence over semantic zoom', () => {
+    const st = { allFiles: false, manual: new Map(), auto: new Set(['a']) };
+    assert.equal(isExpanded(st, 'a'), true);
+    st.manual.set('a', false); assert.equal(isExpanded(st, 'a'), false);
+    st.manual.set('b', true); assert.equal(isExpanded(st, 'b'), true);
+});
+test('source totals distinguish missing, partial and zero', () => {
+    assert.deepEqual(M.sourceLines([{lines: null}]), {lines: null, unavailable: 1});
+    assert.deepEqual(M.sourceLines([{lines: 0}]), {lines: 0, unavailable: 0});
+    assert.deepEqual(M.sourceLines([{lines: 4}, {lines: null}]), {lines: 4, unavailable: 1});
+});
+test('reentrant camera invalidation owns exactly one pending frame', () => {
+    const { FrameLoop } = require(path.join(process.env.COMPILED, 'frame.js'));
+    const pending = new Map(); let id = 0, frames = 0;
+    const schedule = cb => { pending.set(++id, cb); return id; };
+    const cancel = i => pending.delete(i);
+    const loop = new FrameLoop(() => { frames++; if (frames === 1) { loop.request(); loop.request(); return true; } return false; }, schedule, cancel);
+    const tick = () => { const callbacks = [...pending]; pending.clear(); for (const [, callback] of callbacks) callback(0); };
+    loop.request(); loop.request(); assert.equal(pending.size, 1);
+    tick(); assert.equal(pending.size, 1);
+    tick(); assert.equal(frames, 2); assert.equal(pending.size, 0); assert.equal(loop.pending, false);
+    loop.request(); loop.cancel(); assert.equal(pending.size, 0);
+});
+test('Obsidian lifecycle open is inherited, not object selection', async () => {
+    const { ObservatoryView } = require(path.join(process.env.COMPILED, 'view.cjs'));
+    const view = new ObservatoryView({});
+    let opened = false;
+    view.onOpen = async () => { opened = true; };
+    await view.open();
+    assert.equal(opened, true);
+    assert.equal(Object.hasOwn(ObservatoryView.prototype, 'open'), false);
+    assert.equal(typeof view.selectTarget, 'function');
+});
+test('sidebar file selection opens its actual ancestor path', async () => {
+    const { ObservatoryView } = require(path.join(process.env.COMPILED, 'view.cjs'));
+    const { s, o } = await open('current');
+    const view = new ObservatoryView({});
+    view.obs = { after: o }; view.state = state(o.facts);
+    const target = o.facts.levels[o.facts.level].find(g => g.members.length > 1).members[0];
+    view.save = () => {}; view.dashboard = { open() {} }; view.applyHighlight = () => {};
+    let atlas = buildCut(o.facts, view.state);
+    view.render = () => { atlas = buildCut(o.facts, view.state); };
+    assert.ok(!atlas.nodes.some(n => n.kind === 'file' && n.id === target));
+    view.selectTarget({ kind: 'file', side: 'after', id: target });
+    assert.ok(atlas.nodes.some(n => n.kind === 'file' && n.id === target));
+    s.close();
+});

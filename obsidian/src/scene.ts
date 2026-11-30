@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Navigation } from './navigation';
+import { FrameLoop } from './frame';
 import type { Atlas, Group, Representative, VisibleEdge, Vec } from './atlas';
 import type { Side } from './artifacts';
 import * as glsl from './shaders';
@@ -7,7 +8,7 @@ export type Pick = { kind: 'node'; value: Representative } | { kind: 'edge'; val
 export type Settings = { light: boolean; glow: boolean; reduced: boolean; quality: number; stars: boolean };
 /** Live file coordinates for one observation, owned by the layout model. */
 export type Source = { index: Map<string, number>; xyz: Float32Array };
-export type Highlight = { nodes: Set<string>; edge: string | null };
+export type Highlight = { nodes: Set<string>; edges: Set<string> };
 export interface Hooks {
     frame(now: number): boolean;
     click(p: Pick | null, e: PointerEvent): void;
@@ -51,7 +52,7 @@ export class Scene {
     private backdrop: THREE.Mesh;
     private stars: THREE.Points;
     private labelLayer: HTMLDivElement;
-    private labels: HTMLDivElement[] = [];
+    private labels = new Map<string, HTMLDivElement>();
     private resizeObserver: ResizeObserver;
     private atlas: Atlas | null = null;
     private sources: Partial<Record<Side, Source>> = {};
@@ -76,9 +77,12 @@ export class Scene {
     private dustOwner = new Int32Array(0);
     private materials: THREE.ShaderMaterial[] = [];
     private geometries = { quad: quad(), ribbon: ribbon(), arrow: arrowShape() };
-    private highlight: Highlight = { nodes: new Set(), edge: null };
+    private highlight: Highlight = { nodes: new Set(), edges: new Set() };
     private hovered: string | null = null;
-    private frame = 0;
+    private adjacency = new Map<string, number[]>();
+    private related = new Set<string>();
+    private arrowEdges = new Set<number>();
+    private frames = new FrameLoop(now => this.loop(now));
     private closed = false;
     private lost = false;
     private dirty = true;
@@ -93,6 +97,7 @@ export class Scene {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'default', premultipliedAlpha: true });
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.autoClear = false;
+        this.renderer.info.autoReset = false;
         this.canvas = this.renderer.domElement;
         this.canvas.tabIndex = 0;
         this.canvas.className = 'gd-canvas';
@@ -147,7 +152,8 @@ export class Scene {
         return s;
     }
     updateSettings(settings: Settings) {
-        const rebuild = !!this.atlas && !!this.nodes && settings.light !== this.settings.light;
+        const themeChanged = settings.light !== this.settings.light;
+        const motionChanged = settings.reduced !== this.settings.reduced;
         this.settings = settings;
         const light = settings.light, u = this.backdropMaterial.uniforms;
         (u.uTop.value as THREE.Color).set(light ? '#f7f9fc' : '#0b1430');
@@ -156,18 +162,21 @@ export class Scene {
         (u.uHazeB.value as THREE.Color).set(light ? '#000000' : '#073443').multiplyScalar(light ? 0 : .5);
         this.stars.visible = settings.stars && !light;
         for (const m of this.materials) if (m.uniforms.uLight) m.uniforms.uLight.value = light ? 1 : 0;
-        for (const m of this.materials) if (m.uniforms.uGlow) m.uniforms.uGlow.value = settings.glow ? .42 : 0;
+        for (const m of this.materials) { if (m.uniforms.uGlow) m.uniforms.uGlow.value = settings.glow ? .42 : 0; if (m.uniforms.uGlowExtent) m.uniforms.uGlowExtent.value = settings.glow ? GLOW_EXTENT : 2; }
         this.resize();
-        // Blend modes differ per theme (additive light on midnight, normal ink on porcelain).
-        if (rebuild) { this.disposeBatches(); this.build(); this.dirty = true; this.updatePositions(performance.now()); }
-        else if (this.atlas) this.restyle();
+        if (themeChanged) for (const mesh of [this.nebulae?.mesh, this.edges?.mesh, this.arrows?.mesh, this.dust]) {
+            if (mesh) { const material = mesh.material as THREE.ShaderMaterial; material.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending; }
+        }
+        if (themeChanged || motionChanged) this.dirty = true;
+        if (this.atlas) this.restyle(undefined, true);
     }
     private resize() {
         if (this.closed) return;
         this.width = Math.max(1, this.host.clientWidth); this.height = Math.max(1, this.host.clientHeight);
         const ratio = Math.max(.75, Math.min(this.host.ownerDocument.defaultView?.devicePixelRatio ?? 1, this.settings.quality));
-        this.renderer.setPixelRatio(ratio);
-        this.renderer.setSize(this.width, this.height, false);
+        if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+        const size = this.renderer.getSize(new THREE.Vector2());
+        if (size.x !== this.width || size.y !== this.height) this.renderer.setSize(this.width, this.height, false);
         this.navigation.resize(this.width, this.height);
         this.skyCamera.aspect = this.width / this.height; this.skyCamera.updateProjectionMatrix();
         this.backdropMaterial.uniforms.uAspect.value = this.width / this.height;
@@ -177,15 +186,14 @@ export class Scene {
     }
     private material(vertexShader: string, fragmentShader: string, additive = false) {
         const ratio = this.renderer.getPixelRatio();
-        const m = new THREE.ShaderMaterial({ vertexShader, fragmentShader, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { uViewport: { value: new THREE.Vector2(this.width * ratio, this.height * ratio) }, uRatio: { value: ratio }, uMinPx: { value: MIN_PX }, uGlowExtent: { value: GLOW_EXTENT }, uGlow: { value: this.settings.glow ? .42 : 0 }, uLight: { value: this.settings.light ? 1 : 0 } } });
+        const m = new THREE.ShaderMaterial({ vertexShader, fragmentShader, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { uViewport: { value: new THREE.Vector2(this.width * ratio, this.height * ratio) }, uRatio: { value: ratio }, uMinPx: { value: MIN_PX }, uGlowExtent: { value: this.settings.glow ? GLOW_EXTENT : 2 }, uGlow: { value: this.settings.glow ? .42 : 0 }, uLight: { value: this.settings.light ? 1 : 0 } } });
         this.materials.push(m);
         return m;
     }
-    invalidate = () => { if (!this.closed && !this.lost && !this.frame) this.frame = requestAnimationFrame(this.loop); };
-    private cameraChanged = () => { this.invalidate(); this.hooks.camera(); };
+    invalidate = () => { if (!this.closed && !this.lost) this.frames.request(); };
+    private cameraChanged = () => { this.clearHover(); this.invalidate(); this.hooks.camera(); };
     private loop = (now: number) => {
-        this.frame = 0;
-        if (this.closed || this.lost) return;
+        if (this.closed || this.lost) return false;
         let active = false;
         if (this.hooks.frame(now)) { this.dirty = true; active = true; }
         if (this.navigation.update(now)) active = true;
@@ -193,13 +201,14 @@ export class Scene {
         if (transitioning) active = true;
         if (this.dirty || transitioning) this.updatePositions(now);
         this.render();
-        if (active) this.frame = requestAnimationFrame(this.loop);
+        return active && !this.closed && !this.lost;
     };
     private render() {
         const camera = this.navigation.camera;
         camera.updateMatrixWorld();
         this.skyCamera.quaternion.copy(this.navigation.spatial ? this.navigation.perspective.quaternion : new THREE.Quaternion());
         this.skyCamera.updateMatrixWorld();
+        this.renderer.info.reset();
         this.renderer.clear();
         this.renderer.render(this.sky, this.skyCamera);
         this.renderer.render(this.world, camera);
@@ -208,12 +217,15 @@ export class Scene {
     }
 
     // ── Atlas and positions ────────────────────────────────────────────────
-    setAtlas(atlas: Atlas, sources: Partial<Record<Side, Source>>) {
+    setAtlas(atlas: Atlas, sources: Partial<Record<Side, Source>>, highlight = this.highlight) {
         const previous = this.atlas, prevPos = this.pos, prevIndex = this.nodeIndex;
         const prevOwner = new Map<string, number>();
         if (previous) previous.nodes.forEach((n, i) => { for (const m of n.members) prevOwner.set(n.side + m, i); });
-        this.disposeBatches();
-        this.atlas = atlas; this.sources = sources;
+        this.atlas = atlas; this.sources = sources; this.highlight = highlight;
+        this.hovered = null; this.adjacency.clear(); this.arrowEdges.clear();
+        atlas.edges.forEach((edge, i) => { for (const key of [edge.from, edge.to]) { const entries = this.adjacency.get(key) ?? []; entries.push(i); this.adjacency.set(key, entries); } });
+        const validLabels = new Set([...atlas.nodes, ...atlas.groups].map(x => x.key));
+        for (const [key, label] of this.labels) if (!validLabels.has(key)) { label.remove(); this.labels.delete(key); }
         const n = atlas.nodes.length;
         this.nodeIndex = new Map(atlas.nodes.map((x, i) => [x.key, i]));
         const offsets = new Int32Array(n + 1), members: number[] = [];
@@ -266,7 +278,7 @@ export class Scene {
     private updatePositions(now: number) {
         const atlas = this.atlas;
         if (!atlas || !this.nodes) return;
-        this.computeTargets();
+        if (this.dirty) this.computeTargets();
         const p = this.settings.reduced ? 1 : Math.min(1, Math.max(0, (now - this.transitionStart) / TRANSITION)), t = ease(p);
         const n = atlas.nodes.length, np = this.nodes.attrs.iPos.array as Float32Array, na = this.nodes.attrs.iAlpha.array as Float32Array;
         for (let i = 0; i < n * 3; i++) this.pos[i] = this.from[i] + (this.target[i] - this.from[i]) * t;
@@ -289,8 +301,8 @@ export class Scene {
         if (this.edges && this.arrows) {
             const ea = this.edges.attrs.iA.array as Float32Array, eb = this.edges.attrs.iB.array as Float32Array;
             atlas.edges.forEach((e, i) => { const a = this.nodeIndex.get(e.from)!, b = this.nodeIndex.get(e.to)!; ea.set(this.pos.subarray(a * 3, a * 3 + 3), i * 3); eb.set(this.pos.subarray(b * 3, b * 3 + 3), i * 3); });
-            (this.arrows.attrs.iA.array as Float32Array).set(ea); (this.arrows.attrs.iB.array as Float32Array).set(eb);
-            for (const b of [this.edges, this.arrows]) { b.attrs.iA.needsUpdate = true; b.attrs.iB.needsUpdate = true; }
+            this.edges.attrs.iA.needsUpdate = true; this.edges.attrs.iB.needsUpdate = true;
+            this.updateArrows();
         }
         if (this.dust) {
             const d = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute, arr = d.array as Float32Array, o = this.memberOffsets, idx = this.memberIndex;
@@ -305,16 +317,26 @@ export class Scene {
         }
         this.dirty = false;
     }
+    private ensureBatch(current: Batch | null, base: THREE.BufferGeometry, vertex: string, fragment: string, count: number, attrs: Record<string, number>, order: number, additive = false): Batch {
+        if (current && Object.values(current.attrs)[0].count >= count) { current.geometry.instanceCount = count; return current; }
+        const material = current ? current.mesh.material as THREE.ShaderMaterial : this.material(vertex, fragment, additive);
+        if (current) { this.world.remove(current.mesh); current.geometry.dispose(); }
+        const capacity = Math.max(1, count, current ? Object.values(current.attrs)[0].count * 2 : count);
+        const next = batch(base, material, capacity, attrs, order);
+        next.geometry.instanceCount = count;
+        this.world.add(next.mesh);
+        return next;
+    }
     private build() {
         const atlas = this.atlas!, n = atlas.nodes.length;
-        this.nodes = batch(this.geometries.quad, this.material(glsl.nodeVertex, glsl.nodeFragment), n, { iPos: 3, iColor: 3, iSize: 1, iState: 1, iKind: 1, iMark: 1, iAlpha: 1 }, 4);
+        this.nodes = this.ensureBatch(this.nodes, this.geometries.quad, glsl.nodeVertex, glsl.nodeFragment, n, { iPos: 3, iColor: 3, iSize: 1, iState: 1, iKind: 1, iMark: 1, iAlpha: 1 }, 4);
         const size = this.nodes.attrs.iSize.array as Float32Array, kind = this.nodes.attrs.iKind.array as Float32Array, mark = this.nodes.attrs.iMark.array as Float32Array;
         atlas.nodes.forEach((x, i) => { size[i] = x.size; kind[i] = x.ghost ? 2 : x.kind === 'community' ? 1 : x.halo ? 3 : 0; mark[i] = x.status ? MARK[x.status] ?? 0 : 0; });
         const nebulaCount = atlas.groups.length + atlas.nodes.filter(x => x.kind === 'community').length;
-        this.nebulae = batch(this.geometries.quad, this.material(glsl.nebulaVertex, glsl.nebulaFragment, !this.settings.light), nebulaCount, { iPos: 3, iColor: 3, iSize: 1, iAlpha: 1 }, 1);
+        this.nebulae = this.ensureBatch(this.nebulae, this.geometries.quad, glsl.nebulaVertex, glsl.nebulaFragment, nebulaCount, { iPos: 3, iColor: 3, iSize: 1, iAlpha: 1 }, 1, !this.settings.light);
         const e = atlas.edges.length, edgeLayout = { iA: 3, iB: 3, iCurve: 1, iCut: 2, iMin: 2 };
-        this.edges = batch(this.geometries.ribbon, this.material(glsl.edgeVertex, glsl.edgeFragment, !this.settings.light), e, { ...edgeLayout, iColorA: 3, iColorB: 3, iWidth: 1, iAlpha: 1, iDash: 1 }, 2);
-        this.arrows = batch(this.geometries.arrow, this.material(glsl.arrowVertex, glsl.arrowFragment, !this.settings.light), e, { ...edgeLayout, iColor: 3, iSize: 1, iAlpha: 1 }, 3);
+        this.edges = this.ensureBatch(this.edges, this.geometries.ribbon, glsl.edgeVertex, glsl.edgeFragment, e, { ...edgeLayout, iColorA: 3, iColorB: 3, iWidth: 1, iAlpha: 1, iDash: 1 }, 2, !this.settings.light);
+        this.arrows = this.ensureBatch(this.arrows, this.geometries.arrow, glsl.arrowVertex, glsl.arrowFragment, e, { ...edgeLayout, iColor: 3, iSize: 1, iAlpha: 1 }, 3, !this.settings.light);
         const curve = this.edges.attrs.iCurve.array as Float32Array, cut = this.edges.attrs.iCut.array as Float32Array, min = this.edges.attrs.iMin.array as Float32Array, dash = this.edges.attrs.iDash.array as Float32Array;
         atlas.edges.forEach((x, i) => {
             const a = atlas.nodes[this.nodeIndex.get(x.from)!], b = atlas.nodes[this.nodeIndex.get(x.to)!];
@@ -322,65 +344,94 @@ export class Scene {
             min[i * 2] = MIN_PX * (a.kind === 'community' ? 1.9 : 1); min[i * 2 + 1] = MIN_PX * (b.kind === 'community' ? 1.9 : 1);
             dash[i] = x.status === 'no-longer-observed' || x.status === 'observed-removal' ? 1 : 0;
         });
-        for (const name of ['iCurve', 'iCut', 'iMin']) (this.arrows.attrs[name].array as Float32Array).set(this.edges.attrs[name].array as Float32Array);
+        for (const name of ['iSize', 'iKind', 'iMark']) this.nodes.attrs[name].needsUpdate = true;
+        for (const name of ['iCurve', 'iCut', 'iMin', 'iDash']) this.edges.attrs[name].needsUpdate = true;
         const dustCount = atlas.nodes.reduce((s, x) => s + (x.kind === 'community' ? x.members.length : 0), 0);
-        if (dustCount) {
-            const g = new THREE.BufferGeometry(), owner = new Int32Array(dustCount);
-            let k = 0;
-            atlas.nodes.forEach((x, i) => { if (x.kind === 'community') for (let m = 0; m < x.members.length; m++) owner[k++] = i; });
-            g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dustCount * 3), 3));
-            g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(dustCount).fill(2.3), 1));
-            g.setAttribute('aBright', new THREE.BufferAttribute(new Float32Array(dustCount), 1));
-            g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(dustCount * 3), 3));
-            const m = this.material(glsl.skyVertex, glsl.skyFragment, !this.settings.light);
-            this.dust = new THREE.Points(g, m); this.dust.frustumCulled = false; this.dust.renderOrder = 2;
-            this.dustOwner = owner;
+        this.dustOwner = new Int32Array(dustCount);
+        let k = 0;
+        atlas.nodes.forEach((x, i) => { if (x.kind === 'community') for (let m = 0; m < x.members.length; m++) this.dustOwner[k++] = i; });
+        if (dustCount && (!this.dust || this.dust.geometry.getAttribute('position').count < dustCount)) {
+            const capacity = Math.max(dustCount, (this.dust?.geometry.getAttribute('position').count ?? 0) * 2);
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
+            g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(capacity).fill(2.3), 1));
+            g.setAttribute('aBright', new THREE.BufferAttribute(new Float32Array(capacity), 1));
+            g.setAttribute('aTint', new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
+            if (this.dust) { this.dust.geometry.dispose(); this.dust.geometry = g; }
+            else {
+                this.dust = new THREE.Points(g, this.material(glsl.skyVertex, glsl.skyFragment, !this.settings.light));
+                this.dust.frustumCulled = false; this.dust.renderOrder = 2; this.world.add(this.dust);
+            }
         }
-        this.world.add(this.nebulae.mesh, this.edges.mesh, this.arrows.mesh, this.nodes.mesh);
-        if (this.dust) this.world.add(this.dust);
-        this.restyle();
+        if (this.dust) this.dust.geometry.setDrawRange(0, dustCount);
+        this.restyle(undefined, true);
     }
     private tint(hex: string, out: THREE.Color) { out.set(hex); if (this.settings.light) { const h = { h: 0, s: 0, l: 0 }; out.getHSL(h); out.setHSL(h.h, Math.min(1, h.s * 1.05), h.l * .62); } return out; }
     /** Colours and emphasis. Cheap attribute writes; no geometry rebuild. */
-    private restyle() {
+    private restyle(previousHover?: string | null, staticStyle = false) {
         const atlas = this.atlas;
         if (!atlas || !this.nodes || !this.edges || !this.arrows || !this.nebulae) return;
-        const light = this.settings.light, sel = this.highlight.nodes, hover = this.hovered, chosenEdge = this.highlight.edge;
-        const focus = sel.size > 0 || !!chosenEdge;
-        const related = new Set<string>();
-        for (const e of atlas.edges) {
-            if (sel.has(e.from)) related.add(e.to);
-            if (sel.has(e.to)) related.add(e.from);
-            if (e.key === chosenEdge) { related.add(e.from); related.add(e.to); }
-            if (!focus && hover && (e.from === hover || e.to === hover)) { related.add(e.from); related.add(e.to); }
+        const light = this.settings.light, sel = this.highlight.nodes, hover = this.hovered, chosenEdges = this.highlight.edges;
+        const focus = sel.size > 0 || chosenEdges.size > 0;
+        const partial = previousHover !== undefined;
+        const affected = new Set<number>(), affectedEdges = new Set<number>();
+        if (partial) for (const key of [previousHover, hover]) {
+            if (!key) continue;
+            const i = this.nodeIndex.get(key); if (i !== undefined) affected.add(i);
+            if (!focus) for (const j of this.adjacency.get(key) ?? []) {
+                affectedEdges.add(j); const edge = atlas.edges[j]; affected.add(this.nodeIndex.get(edge.from)!); affected.add(this.nodeIndex.get(edge.to)!);
+            }
         }
-        const state = this.nodes.attrs.iState.array as Float32Array, colour = this.nodes.attrs.iColor.array as Float32Array;
-        atlas.nodes.forEach((x, i) => {
-            this.tint(x.colour, col).toArray(colour, i * 3);
+        if (!partial) {
+            this.related = new Set<string>();
+            for (const e of atlas.edges) {
+                if (sel.has(e.from)) this.related.add(e.to);
+                if (sel.has(e.to)) this.related.add(e.from);
+                if (chosenEdges.has(e.key)) { this.related.add(e.from); this.related.add(e.to); }
+            }
+        }
+        if (!focus) {
+            this.related = new Set<string>();
+            if (hover) for (const i of this.adjacency.get(hover) ?? []) { const e = atlas.edges[i]; this.related.add(e.from); this.related.add(e.to); }
+        }
+        const related = this.related;
+        const stateAttr = this.nodes.attrs.iState, state = stateAttr.array as Float32Array, colour = this.nodes.attrs.iColor.array as Float32Array;
+        const nodeStyle = (x: Representative, i: number) => {
+            if (staticStyle) this.tint(x.colour, col).toArray(colour, i * 3);
             // In the change view, unchanged files recede so observed changes stand out.
             const quiet = atlas.mode === 'delta' && (!x.status || x.status === 'unchanged');
             state[i] = x.key === hover ? 3 : sel.has(x.key) ? 4 : related.has(x.key) ? 2 : (focus || !x.relevant || quiet) ? 1 : 0;
             if (sel.has(x.key) && x.key === hover) state[i] = 4;
-        });
-        this.nodes.attrs.iState.needsUpdate = true; this.nodes.attrs.iColor.needsUpdate = true;
-        const nc = this.nebulae.attrs.iColor.array as Float32Array;
-        let k = 0;
-        for (const g of atlas.groups) this.tint(g.colour, col).toArray(nc, k++ * 3);
-        for (const x of atlas.nodes) if (x.kind === 'community') this.tint(x.colour, col).toArray(nc, k++ * 3);
-        this.nebulae.attrs.iColor.needsUpdate = true;
+        };
+        if (partial) for (const i of affected) { nodeStyle(atlas.nodes[i], i); stateAttr.addUpdateRange(i, 1); }
+        else { stateAttr.clearUpdateRanges(); atlas.nodes.forEach(nodeStyle); }
+        if (!partial || affected.size) stateAttr.needsUpdate = true;
+        if (staticStyle) {
+            this.nodes.attrs.iColor.needsUpdate = true;
+            const nc = this.nebulae.attrs.iColor.array as Float32Array;
+            let k = 0;
+            for (const g of atlas.groups) this.tint(g.colour, col).toArray(nc, k++ * 3);
+            for (const x of atlas.nodes) if (x.kind === 'community') this.tint(x.colour, col).toArray(nc, k++ * 3);
+            this.nebulae.attrs.iColor.needsUpdate = true;
+        }
         if (this.dust) {
             const tint = this.dust.geometry.getAttribute('aTint') as THREE.BufferAttribute, bright = this.dust.geometry.getAttribute('aBright') as THREE.BufferAttribute;
-            for (let d = 0; d < this.dustOwner.length; d++) { const i = this.dustOwner[d]; this.tint(atlas.nodes[i].colour, col).toArray(tint.array as Float32Array, d * 3); (bright.array as Float32Array)[d] = state[i] === 1 ? .12 : light ? .55 : .5; }
-            tint.needsUpdate = true; bright.needsUpdate = true;
+            let changed = false;
+            for (let d = 0; d < this.dustOwner.length; d++) {
+                const i = this.dustOwner[d];
+                if (staticStyle) this.tint(atlas.nodes[i].colour, col).toArray(tint.array as Float32Array, d * 3);
+                if (!partial || affected.has(i)) { const value = state[i] === 1 ? .12 : light ? .55 : .5; if ((bright.array as Float32Array)[d] !== Math.fround(value)) { (bright.array as Float32Array)[d] = value; changed = true; } }
+            }
+            if (staticStyle) tint.needsUpdate = true;
+            if (changed || staticStyle) bright.needsUpdate = true;
         }
         const e = atlas.edges.length, base = Math.min(.55, Math.max(.13, .62 / Math.sqrt(Math.max(1, e) / 140)));
         const A = this.edges.attrs.iColorA.array as Float32Array, B = this.edges.attrs.iColorB.array as Float32Array, W = this.edges.attrs.iWidth.array as Float32Array, AL = this.edges.attrs.iAlpha.array as Float32Array;
-        const AC = this.arrows.attrs.iColor.array as Float32Array, AS = this.arrows.attrs.iSize.array as Float32Array, AA = this.arrows.attrs.iAlpha.array as Float32Array;
         const slate = new THREE.Color(light ? '#4b5b75' : '#8296bd');
-        atlas.edges.forEach((x, i) => {
+        const edgeStyle = (x: VisibleEdge, i: number) => {
             const a = atlas.nodes[this.nodeIndex.get(x.from)!], b = atlas.nodes[this.nodeIndex.get(x.to)!];
             const out = sel.has(x.from) && !sel.has(x.to), inn = sel.has(x.to) && !sel.has(x.from), inside = sel.has(x.from) && sel.has(x.to);
-            const hot = x.key === chosenEdge || out || inn || inside;
+            const hot = chosenEdges.has(x.key) || out || inn || inside;
             const hovered = !focus && hover !== null && (x.from === hover || x.to === hover);
             const historical = atlas.mode === 'delta' && x.status !== 'retained';
             const aggregate = x.pairs.length > 1;
@@ -389,21 +440,44 @@ export class Scene {
             if (atlas.mode === 'delta') { this.tint(STATUS[x.status] ?? '#a5adc0', col); col2.copy(col); if (historical) { alpha = Math.max(alpha, .8); width += .8; } else alpha *= .35; }
             else { this.tint(a.colour, col).lerp(slate, .5); this.tint(b.colour, col2).lerp(slate, .3); }
             if (hot || hovered) {
-                const c = x.key === chosenEdge ? (light ? OUT_L : OUT) : inside ? (light ? INTERNAL_L : INTERNAL) : (out || (hovered && x.from === hover)) ? (light ? OUT_L : OUT) : (light ? IN_L : IN);
+                const c = chosenEdges.has(x.key) ? (light ? OUT_L : OUT) : inside ? (light ? INTERNAL_L : INTERNAL) : (out || (hovered && x.from === hover)) ? (light ? OUT_L : OUT) : (light ? IN_L : IN);
                 col.copy(c).multiplyScalar(light ? 1 : .55); col2.copy(c);
                 alpha = hot ? .95 : .75; width = Math.max(width + .6, hot ? 2.4 : 1.9);
             } else if (focus) { alpha *= .16; }
             col.toArray(A, i * 3); col2.toArray(B, i * 3); W[i] = width; AL[i] = Math.min(1, alpha);
-            col2.toArray(AC, i * 3);
             const arrow = hot || hovered || historical || (e <= 180 && x.relevant && !focus);
-            AS[i] = hot ? 8.5 : 6.5 + Math.min(3, width * .5); AA[i] = arrow ? Math.min(1, alpha * 1.15) : 0;
-        });
-        for (const name of ['iColorA', 'iColorB', 'iWidth', 'iAlpha']) this.edges.attrs[name].needsUpdate = true;
-        for (const name of ['iColor', 'iSize', 'iAlpha']) this.arrows.attrs[name].needsUpdate = true;
+            if (arrow) this.arrowEdges.add(i); else this.arrowEdges.delete(i);
+        };
+        const attrs = ['iColorA', 'iColorB', 'iWidth', 'iAlpha'].map(name => this.edges!.attrs[name]);
+        if (partial) {
+            for (const i of affectedEdges) { edgeStyle(atlas.edges[i], i); for (const a of attrs) a.addUpdateRange(i * a.itemSize, a.itemSize); }
+        } else { atlas.edges.forEach(edgeStyle); for (const a of attrs) a.clearUpdateRanges(); }
+        if (!partial || affectedEdges.size) { for (const a of attrs) a.needsUpdate = true; this.updateArrows(); }
         this.invalidate();
     }
-    setHighlight(h: Highlight) { this.highlight = h; this.restyle(); }
-    setHovered(key: string | null) { if (key !== this.hovered) { this.hovered = key; this.restyle(); } }
+    private updateArrows() {
+        if (!this.edges || !this.arrows) return;
+        const src = this.edges.attrs, dst = this.arrows.attrs;
+        let k = 0;
+        for (const i of this.arrowEdges) {
+            for (const name of ['iA', 'iB', 'iCurve', 'iCut', 'iMin']) {
+                const a = src[name], b = dst[name]; (b.array as Float32Array).set((a.array as Float32Array).subarray(i * a.itemSize, (i + 1) * a.itemSize), k * b.itemSize);
+            }
+            (dst.iColor.array as Float32Array).set((src.iColorB.array as Float32Array).subarray(i * 3, i * 3 + 3), k * 3);
+            const width = (src.iWidth.array as Float32Array)[i], alpha = (src.iAlpha.array as Float32Array)[i];
+            (dst.iSize.array as Float32Array)[k] = 6.5 + Math.min(3, width * .5);
+            (dst.iAlpha.array as Float32Array)[k] = Math.min(1, alpha * 1.15);
+            k++;
+        }
+        this.arrows.geometry.instanceCount = k;
+        for (const a of Object.values(dst)) a.needsUpdate = true;
+    }
+    setHighlight(h: Highlight) {
+        const equal = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(k => b.has(k));
+        if (equal(h.nodes, this.highlight.nodes) && equal(h.edges, this.highlight.edges)) return;
+        this.highlight = h; this.restyle();
+    }
+    setHovered(key: string | null) { if (key !== this.hovered) { const previous = this.hovered; this.hovered = key; this.restyle(previous); } }
 
     // ── Projection, labels and picking ─────────────────────────────────────
     private project() {
@@ -422,25 +496,24 @@ export class Scene {
             this.screen[i * 4 + 3] = cw > 0 && cx > -1.2 && cx < 1.2 && cy > -1.2 && cy < 1.2 ? ppu : 0;
         }
     }
-    private label(i: number) {
-        let el = this.labels[i];
-        if (!el) { el = this.host.ownerDocument.createElement('div'); el.className = 'gd-label'; el.appendChild(this.host.ownerDocument.createElement('span')); el.appendChild(this.host.ownerDocument.createElement('small')); this.labelLayer.appendChild(el); this.labels.push(el); }
+    private label(key: string) {
+        let el = this.labels.get(key);
+        if (!el) { el = this.host.ownerDocument.createElement('div'); el.className = 'gd-label'; el.appendChild(this.host.ownerDocument.createElement('span')); el.appendChild(this.host.ownerDocument.createElement('small')); this.labelLayer.appendChild(el); this.labels.set(key, el); }
         return el;
     }
     private drawLabels() {
         const atlas = this.atlas;
         if (!atlas) { this.labels.forEach(l => l.hidden = true); return; }
-        const sel = this.highlight.nodes, focus = sel.size > 0 || !!this.highlight.edge;
-        const related = new Set<string>();
-        if (focus) for (const e of atlas.edges) { if (sel.has(e.from) || e.key === this.highlight.edge) related.add(e.to); if (sel.has(e.to) || e.key === this.highlight.edge) related.add(e.from); }
-        type L = { x: number; y: number; text: string; count: string; cls: string; prio: number; colour: string; below: boolean };
+        const sel = this.highlight.nodes, focus = sel.size > 0 || this.highlight.edges.size > 0;
+        const related = this.related;
+        type L = { key: string; x: number; y: number; text: string; count: string; cls: string; prio: number; colour: string; below: boolean };
         const out: L[] = [];
         const ppuAt = (i: number) => this.screen[i * 4 + 3];
         for (const [i, g] of atlas.groups.entries()) {
             const c = this.groupPos.subarray(i * 4, i * 4 + 4), s = this.toScreen(c[0], c[1], c[2]);
             if (!s) continue;
             const r = c[3] * s.ppu + 9 * s.ppu;
-            out.push({ x: s.x, y: s.y - r - 4, text: g.label, count: String(g.members.length), cls: 'gd-label-group', prio: 2 + (g.level + 1) * .1, colour: g.colour, below: false });
+            out.push({ key: g.key, x: s.x, y: s.y - r - 4, text: g.label, count: String(g.members.length), cls: 'gd-label-group', prio: 2 + (g.level + 1) * .1, colour: g.colour, below: false });
         }
         atlas.nodes.forEach((n, i) => {
             const ppu = ppuAt(i);
@@ -451,16 +524,17 @@ export class Scene {
             if (selected || hovered) prio = 5;
             else if (n.kind === 'community') prio = 3 + Math.min(.9, n.members.length / 200);
             else if (near) prio = 1.5;
-            else if (!focus && !n.halo && ppu * 6 > 30) prio = .5 + Math.min(.4, n.size / 20);
+            else if (!focus && !n.halo && ppu * 6 > 13) prio = .5 + Math.min(.4, n.size / 20);
             else if (!focus && n.halo && ppu * 6 > 60) prio = .2;
             if (prio < 0 || (!n.relevant && !selected && !hovered)) return;
-            out.push({ x, y: y + r + 3, text: n.label, count: n.kind === 'community' ? String(n.members.length) : '', cls: n.kind === 'community' ? 'gd-label-community' : 'gd-label-file', prio, colour: n.colour, below: true });
+            out.push({ key: n.key, x, y: y + r + 3, text: n.label, count: n.kind === 'community' ? String(n.members.length) : '', cls: n.kind === 'community' ? 'gd-label-community' : 'gd-label-file', prio, colour: n.colour, below: true });
             const last = out[out.length - 1];
             if (selected) last.cls += ' is-selected'; else if (hovered) last.cls += ' is-hovered'; else if (near) last.cls += ' is-related';
         });
         out.sort((a, b) => b.prio - a.prio || a.text.localeCompare(b.text));
         const placed: [number, number, number, number][] = [];
         let count = 0;
+        const shown = new Set<string>();
         for (const l of out) {
             if (count >= 120) break;
             const big = l.cls.includes('community') || l.cls.includes('group');
@@ -469,14 +543,16 @@ export class Scene {
             if (x0 + w < 0 || x0 > this.width || y0 + h < 0 || y0 > this.height) continue;
             if (l.prio < 5 && placed.some(([a, b, c, d]) => x0 < c && x0 + w > a && y0 < d && y0 + h > b)) continue;
             placed.push([x0, y0, x0 + w, y0 + h]);
-            const el = this.label(count++);
-            el.hidden = false; el.className = 'gd-label ' + l.cls;
-            el.style.transform = `translate(${Math.round(x0)}px,${Math.round(y0)}px)`;
-            el.style.setProperty('--gd-tint', l.colour);
-            (el.firstChild as HTMLElement).textContent = l.text;
-            (el.lastChild as HTMLElement).textContent = l.count;
+            const el = this.label(l.key); count++; shown.add(l.key);
+            if (el.hidden) el.hidden = false;
+            const cls = 'gd-label ' + l.cls, transform = `translate(${Math.round(x0)}px,${Math.round(y0)}px)`;
+            if (el.className !== cls) el.className = cls;
+            if (el.style.transform !== transform) el.style.transform = transform;
+            if (el.style.getPropertyValue('--gd-tint') !== l.colour) el.style.setProperty('--gd-tint', l.colour);
+            if (el.firstChild!.textContent !== l.text) el.firstChild!.textContent = l.text;
+            if (el.lastChild!.textContent !== l.count) el.lastChild!.textContent = l.count;
         }
-        for (let i = count; i < this.labels.length; i++) this.labels[i].hidden = true;
+        for (const [key, el] of this.labels) if (!shown.has(key) && !el.hidden) el.hidden = true;
     }
     private toScreen(x: number, y: number, z: number, cull = true) {
         const v = new THREE.Vector3(x, y, z).applyMatrix4(this.navigation.camera.matrixWorldInverse), c = v.clone().applyMatrix4(this.navigation.camera.projectionMatrix);
@@ -503,22 +579,35 @@ export class Scene {
         const atlas = this.atlas;
         if (!atlas) return null;
         const cam = this.navigation.camera, view = cam.matrixWorldInverse, proj = cam.projectionMatrix;
-        const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), P = new THREE.Vector3();
+        const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), P = new THREE.Vector3(), Q = new THREE.Vector3();
+        const project = (v: THREE.Vector3) => Q.copy(v).applyMatrix4(proj);
+        const screenX = (v: THREE.Vector3) => (v.x * .5 + .5) * this.width;
+        const screenY = (v: THREE.Vector3) => (.5 - v.y * .5) * this.height;
+        const pixels = (v: THREE.Vector3) => proj.elements[5] * .5 * this.height / (cam instanceof THREE.PerspectiveCamera ? -v.z : 1);
         let best: VisibleEdge | null = null, dist = 6;
-        const sp = (v: THREE.Vector3) => { const c = v.clone().applyMatrix4(proj); return [(c.x * .5 + .5) * this.width, (.5 - c.y * .5) * this.height] as const; };
         for (const e of atlas.edges) {
             const a = this.nodeIndex.get(e.from)!, b = this.nodeIndex.get(e.to)!;
             A.fromArray(this.pos, a * 3).applyMatrix4(view); B.fromArray(this.pos, b * 3).applyMatrix4(view);
-            const d = B.clone().sub(A), len = d.length(), n = Math.hypot(d.x, d.y) > 1e-5 ? new THREE.Vector2(-d.y, d.x).normalize() : new THREE.Vector2(0, 1);
-            C.copy(A).add(B).multiplyScalar(.5).add(new THREE.Vector3(n.x, n.y, 0).multiplyScalar(len * .13));
-            let prev = sp(A);
-            for (let s = 1; s <= 10; s++) {
-                const t = s / 10, u = 1 - t;
-                P.copy(A).multiplyScalar(u * u).addScaledVector(C, 2 * u * t).addScaledVector(B, t * t);
-                const q = sp(P), dx = q[0] - prev[0], dy = q[1] - prev[1], k = Math.max(0, Math.min(1, ((x - prev[0]) * dx + (y - prev[1]) * dy) / Math.max(1e-6, dx * dx + dy * dy)));
-                const dd = Math.hypot(x - prev[0] - k * dx, y - prev[1] - k * dy);
+            const pa = pixels(A), pb = pixels(B);
+            if (pa <= 0 || pb <= 0) continue;
+            const dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, len = Math.hypot(dx, dy, dz), xy = Math.hypot(dx, dy);
+            const bend = len * .13;
+            C.copy(A).add(B).multiplyScalar(.5);
+            C.x += xy > 1e-5 ? -dy / xy * bend : 0; C.y += xy > 1e-5 ? dx / xy * bend : bend;
+            const ax = screenX(project(A)), ay = screenY(Q), bx = screenX(project(B)), by = screenY(Q), cx = screenX(project(C)), cy = screenY(Q);
+            // Projected positive-depth Bézier curves lie in the projected control hull.
+            if (x < Math.min(ax, bx, cx) - dist || x > Math.max(ax, bx, cx) + dist || y < Math.min(ay, by, cy) - dist || y > Math.max(ay, by, cy) + dist) continue;
+            const trim = (i: number, ppu: number, extra: number) => Math.min(.45, (Math.max(atlas.nodes[i].size, MIN_PX * (atlas.nodes[i].kind === 'community' ? 1.9 : 1) / ppu) * 1.2 + extra / ppu) / Math.max(len, 1e-3));
+            const t0 = trim(a, pa, 2), t1 = 1 - trim(b, pb, 3);
+            const point = (t: number) => { const u = 1 - t; project(P.copy(A).multiplyScalar(u * u).addScaledVector(C, 2 * u * t).addScaledVector(B, t * t)); };
+            point(t0); let prevX = screenX(Q), prevY = screenY(Q);
+            for (let j = 1; j <= 18; j++) {
+                point(t0 + (t1 - t0) * j / 18);
+                const qx = screenX(Q), qy = screenY(Q), sx = qx - prevX, sy = qy - prevY;
+                const k = Math.max(0, Math.min(1, ((x - prevX) * sx + (y - prevY) * sy) / Math.max(1e-6, sx * sx + sy * sy)));
+                const dd = Math.hypot(x - prevX - k * sx, y - prevY - k * sy);
                 if (dd < dist) { dist = dd; best = e; }
-                prev = q;
+                prevX = qx; prevY = qy;
             }
         }
         return best;
@@ -529,8 +618,14 @@ export class Scene {
         const e = edges ? this.pickEdge(x, y) : null;
         return e ? { kind: 'edge', value: e } : null;
     }
+    private clearHover() {
+        this.hoverAt = null;
+        if (this.hoverTimer) { window.clearTimeout(this.hoverTimer); this.hoverTimer = 0; }
+        this.setHovered(null); this.hooks.hover(null, 0, 0);
+    }
     private pointerDown = (e: PointerEvent) => {
         if (e.button !== 0) return;
+        this.clearHover();
         const [x, y] = this.local(e), node = this.pickNode(x, y);
         const origin = node ? new THREE.Vector3().fromArray(this.pos, this.nodeIndex.get(node.key)! * 3) : new THREE.Vector3();
         const normal = new THREE.Vector3(0, 0, -1).applyQuaternion(this.navigation.camera.quaternion);
@@ -556,7 +651,7 @@ export class Scene {
     private hoverTick = () => {
         this.hoverTimer = 0;
         if (!this.hoverAt || this.closed) return;
-        const [x, y] = this.hoverAt, p = this.pick(x, y, (this.atlas?.edges.length ?? 0) <= 2500);
+        const [x, y] = this.hoverAt, p = this.pick(x, y);
         this.canvas.style.cursor = p ? 'pointer' : '';
         const key = p?.kind === 'node' ? p.value.key : null;
         this.setHovered(key);
@@ -573,9 +668,10 @@ export class Scene {
         const [x, y] = this.local(e);
         if (e.type === 'pointerup' && Math.hypot(x - p.x, y - p.y) < 5) this.hooks.click(p.node ? { kind: 'node', value: p.node } : this.pick(x, y), e);
     };
-    private pointerLeave = () => { this.hoverAt = null; this.setHovered(null); this.hooks.hover(null, 0, 0); };
+    private pointerLeave = () => this.clearHover();
     private doubleClick = (e: MouseEvent) => { const [x, y] = this.local(e); this.hooks.dblclick(this.pick(x, y, false)); };
     private key = (e: KeyboardEvent) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         const n = this.navigation, keys: Record<string, () => void> = { '+': () => n.zoom(1.25), '=': () => n.zoom(1.25), '-': () => n.zoom(.8), ArrowLeft: () => n.pan(-.08, 0), ArrowRight: () => n.pan(.08, 0), ArrowUp: () => n.pan(0, .08), ArrowDown: () => n.pan(0, -.08), Home: () => this.fit() };
         if (keys[e.key]) { e.preventDefault(); keys[e.key](); this.invalidate(); }
     };
@@ -588,7 +684,7 @@ export class Scene {
         const pts: number[] = [];
         const add = (i: number) => { pts.push(i); };
         if (keys) for (const k of keys) { const i = this.nodeIndex.get(k); if (i !== undefined) add(i); }
-        else atlas.nodes.forEach((n, i) => { if (!n.halo || atlas.nodes.every(m => m.halo)) add(i); });
+        else { const onlyHalo = atlas.nodes.every(m => m.halo); atlas.nodes.forEach((n, i) => { if (!n.halo || onlyHalo) add(i); }); }
         if (!pts.length) return null;
         const box = new THREE.Box3();
         for (const i of pts) { const r = Math.max(this.extent[i], atlas.nodes[i].size); box.expandByPoint(new THREE.Vector3(this.target[i * 3] - r, this.target[i * 3 + 1] - r, this.target[i * 3 + 2])); box.expandByPoint(new THREE.Vector3(this.target[i * 3] + r, this.target[i * 3 + 1] + r, this.target[i * 3 + 2])); }
@@ -608,23 +704,25 @@ export class Scene {
     }
     fit(animate = true) { const b = this.bounds(); if (b) this.navigation.focus(b.centre, b.radius, animate); this.invalidate(); }
     focus(b: { centre: Vec; radius: number } | null, animate = true, offsetPx = 0) { if (b) this.navigation.focus(b.centre, Math.max(b.radius, 14), animate, offsetPx); this.invalidate(); }
-    /** Screen radius (CSS px) of each visible community, for semantic zoom. */
-    communityScreens(): { key: string; px: number; onScreen: boolean }[] {
-        const atlas = this.atlas;
-        if (!atlas) return [];
-        // Size is measured even when the centre is off screen; "on screen" means the territory intersects the view.
-        const measure = (key: string, x: number, y: number, z: number, r: number) => {
-            const s = this.toScreen(x, y, z, false);
-            if (!s) return { key, px: 0, onScreen: false };
-            const px = r * s.ppu;
-            return { key, px, onScreen: s.x + px > 0 && s.x - px < this.width && s.y + px > 0 && s.y - px < this.height };
-        };
-        const out = atlas.nodes.flatMap((n, i) => n.kind === 'community' ? [measure(n.key, this.target[i * 3], this.target[i * 3 + 1], this.target[i * 3 + 2], this.extent[i])] : []);
-        atlas.groups.forEach((g, i) => out.push(measure(g.key, this.groupPos[i * 4], this.groupPos[i * 4 + 1], this.groupPos[i * 4 + 2], this.groupPos[i * 4 + 3])));
-        return out;
+    /** Evaluate every partition level in one pass, even behind closed ancestors. */
+    communityScreens(side: Side, groups: { key: string; members: string[] }[]): { key: string; px: number; onScreen: boolean }[] {
+        const source = this.sources[side];
+        if (!source) return [];
+        const { index, xyz } = source;
+        return groups.map(g => {
+            let x = 0, y = 0, z = 0;
+            for (const id of g.members) { const i = index.get(id)! * 3; x += xyz[i]; y += xyz[i + 1]; z += xyz[i + 2]; }
+            x /= g.members.length; y /= g.members.length; z /= g.members.length;
+            let radius = 0;
+            for (const id of g.members) { const i = index.get(id)! * 3; radius = Math.max(radius, Math.hypot(xyz[i] - x, xyz[i + 1] - y, xyz[i + 2] - z)); }
+            const p = this.toScreen(x, y, z, false);
+            if (!p) return { key: g.key, px: 0, onScreen: false };
+            const px = radius * p.ppu;
+            return { key: g.key, px, onScreen: p.x + px > 0 && p.x - px < this.width && p.y + px > 0 && p.y - px < this.height };
+        });
     }
-    diagnostics() { const i = this.renderer.info; return { 'Draw calls (last frame)': i.render.calls, Triangles: i.render.triangles, 'GPU geometries': i.memory.geometries, 'GPU textures': i.memory.textures, 'Visible nodes': this.atlas?.nodes.length ?? 0, 'Visible connections': this.atlas?.edges.length ?? 0, 'Device pixel ratio': this.renderer.getPixelRatio(), 'Canvas (CSS px)': `${this.width} × ${this.height}`, 'Render loop active': this.frame ? 'yes' : 'no (idle)', WebGL: this.renderer.capabilities.isWebGL2 ? '2' : '1' }; }
-    private contextLost = (e: Event) => { e.preventDefault(); this.lost = true; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; this.hooks.failure('The graphics context was lost. The map will return when the GPU recovers, or reload the Observatory.'); };
+    diagnostics() { const i = this.renderer.info; return { 'Draw calls (last frame)': i.render.calls, Triangles: i.render.triangles, 'GPU geometries': i.memory.geometries, 'GPU textures': i.memory.textures, 'Visible nodes': this.atlas?.nodes.length ?? 0, 'Visible connections': this.atlas?.edges.length ?? 0, 'Device pixel ratio': this.renderer.getPixelRatio(), 'Canvas (CSS px)': `${this.width} × ${this.height}`, 'Render loop active': this.frames.pending ? 'yes' : 'no (idle)', WebGL: this.renderer.capabilities.isWebGL2 ? '2' : '1' }; }
+    private contextLost = (e: Event) => { e.preventDefault(); this.lost = true; this.frames.cancel(); this.hooks.failure('The graphics context was lost. The map will return when the GPU recovers, or reload the Observatory.'); };
     private contextRestored = () => { if (this.closed) return; this.lost = false; if (this.atlas) this.setAtlas(this.atlas, this.sources); this.invalidate(); };
     private disposeBatches() {
         for (const b of [this.nodes, this.nebulae, this.edges, this.arrows]) if (b) { this.world.remove(b.mesh); b.geometry.dispose(); }
@@ -635,7 +733,7 @@ export class Scene {
     dispose() {
         if (this.closed) return;
         this.closed = true;
-        if (this.frame) cancelAnimationFrame(this.frame);
+        this.frames.cancel();
         if (this.hoverTimer) clearTimeout(this.hoverTimer);
         this.resizeObserver.disconnect();
         this.navigation.dispose();

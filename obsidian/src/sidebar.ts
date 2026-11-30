@@ -17,7 +17,7 @@ export interface SidebarHost {
     level(side: Side): number;
     communityColour(side: Side, id: string | null | undefined): string;
     fileColour(side: Side, id: string): string;
-    open(t: Target): void;
+    selectTarget(t: Target): void;
     focus(t: Target): void;
     setMode(m: Mode): void;
     clearPin(): void;
@@ -96,14 +96,14 @@ export class Sidebar {
         if (opts.meta) el(text, 'span', 'gd-nav-meta', opts.meta);
         if (opts.bar !== undefined) { const t = el(text, 'span', 'gd-nav-bar'); const f = el(t, 'span'); f.style.width = `${Math.max(2, opts.bar * 100)}%`; if (opts.dot) f.style.background = opts.dot; }
         r.title = opts.title ?? opts.label;
-        r.addEventListener('click', () => this.host.open(opts.target));
+        r.addEventListener('click', () => this.host.selectTarget(opts.target));
         r.addEventListener('dblclick', () => this.host.focus(opts.target));
         return r;
     }
     private overview(o: Observation) {
         const side = o.side, level = this.host.level(side), w = M.workspaceSummary(o, level);
         this.heading(o.facts.revision ? `Revision ${o.facts.revision.slice(0, 10)}` : 'Workspace', `${side === 'before' ? 'Baseline' : this.host.obs.before ? 'Current' : 'Captured'} snapshot · ${M.LENS_NAMES[o.facts.projection.lens] ?? o.facts.projection.lens} dependencies`);
-        C.hero(this.body, [{ label: 'Files', value: fmt(w.files) }, { label: 'Lines of code', value: fmt(w.lines) }, { label: 'Dependencies', value: fmt(w.dependencies), hint: 'Directed file-to-file dependencies' }, { label: 'Communities', value: fmt(w.communities), hint: `${w.singletons} single-file groups not counted` }]).classList.add('is-compact');
+        C.hero(this.body, [{ label: 'Files', value: fmt(w.files) }, { label: 'Lines of code', value: fmt(w.lines), hint: w.unavailableLines ? `${w.unavailableLines} files without source measurements` : undefined }, { label: 'Dependencies', value: fmt(w.dependencies), hint: 'Directed file-to-file dependencies' }, { label: 'Communities', value: fmt(w.communities), hint: `${w.singletons} single-file groups not counted` }]).classList.add('is-compact');
         const roles = el(this.body, 'section', 'gd-side-section');
         el(roles, 'h3', undefined, 'File roles');
         C.ranked(roles, w.roles.map(r => ({ label: r.label, value: r.value })), { unit: 'files', limit: 8 });
@@ -147,8 +147,8 @@ export class Sidebar {
         this.heading(kind === 'seam' ? 'Seams' : 'Review islands', kind === 'seam' ? 'Observed boundaries between pairs of communities.' : `Bounded groups of files for review${budget ? `, up to ${fmt(budget)} lines each` : ''}.`);
         const list = el(this.body, 'div', 'gd-nav-list');
         for (const s of rows) {
-            const lines = s.members.reduce((n, i) => n + (o.files.get(i)?.lines ?? 0), 0);
-            this.row(list, { key: `scope:${side}:${s.key}`, label: s.label, meta: `${plural(s.members.length, 'file')} · ${fmt(lines)} lines`, bar: kind === 'island' && budget ? Math.min(1, lines / budget) : undefined, target: { kind: 'scope', side, key: s.key } });
+            const measured = M.sourceLines(s.members.map(i => o.files.get(i))), lines = measured.lines;
+            this.row(list, { key: `scope:${side}:${s.key}`, label: s.label, meta: `${plural(s.members.length, 'file')} · ${fmt(lines)} lines${measured.unavailable ? ' (incomplete source)' : ''}`, bar: kind === 'island' && budget && lines !== null && !measured.unavailable ? Math.min(1, lines / budget) : undefined, target: { kind: 'scope', side, key: s.key } });
         }
     }
     private history() {

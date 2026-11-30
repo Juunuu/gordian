@@ -43,8 +43,8 @@ export type Atlas = {
 };
 export type CutState = {
     level: number;
-    /** Explicit user expansion. */
-    expanded: Set<string>;
+    /** Explicit user intent wins over semantic zoom. Missing means automatic. */
+    manual: Map<string, boolean>;
     /** Semantic-zoom expansion; same effect, separately reversible. */
     auto: Set<string>;
     roles: Set<string>;
@@ -56,6 +56,7 @@ export type CutState = {
 };
 export const groupKey = (level: number, id: string) => `community:${level}:${id}`;
 export const fileKey = (id: string) => 'file:' + id;
+export const isExpanded = (state: CutState, key: string) => state.allFiles || (state.manual.get(key) ?? state.auto.has(key));
 export const NEUTRAL = '#9aa7c0';
 export function hash(s: string) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
 export function hsl(h: number, s: number, l: number) {
@@ -73,12 +74,12 @@ export function roleVisible(f: FileFact, state: Pick<CutState, 'includeInactive'
 export function fileSize(f: FileFact, size: CutState['size']) { return size === 'lines' && f.lines !== null ? Math.max(1.5, Math.min(6.5, 1.1 + Math.sqrt(f.lines) * .085)) : 2.3; }
 export const communitySize = (members: number) => 2.6 + Math.sqrt(members) * 1.15;
 
-export function buildCut(o: Overview, state: CutState, side: Side = 'after'): Atlas {
+export function buildCut(o: Overview, state: CutState, side: Side = 'after', membership?: Map<string, Community>[]): Atlas {
     const level = Math.min(state.level, o.levels.length - 1), files = new Map(o.files.map(f => [f.id, f])), visible = new Set(o.files.filter(f => roleVisible(f, state)).map(f => f.id));
     const representatives = new Map<string, string>(), nodes: Representative[] = [], groups: Group[] = [];
     const relevant = (ids: string[]) => !state.scope || ids.some(i => state.scope!.has(i));
     const colours = palette(o, level);
-    const byMember = o.levels.map(gs => new Map(gs.flatMap(g => g.members.map(i => [i, g] as const))));
+    const byMember = membership ?? o.levels.map(gs => new Map(gs.flatMap(g => g.members.map(i => [i, g] as const))));
     const leaf = (i: string, colour: string) => {
         if (!visible.has(i)) return;
         const f = files.get(i)!, key = fileKey(i);
@@ -86,7 +87,7 @@ export function buildCut(o: Overview, state: CutState, side: Side = 'after'): At
         representatives.set(i, key);
         nodes.push({ key, id: i, kind: 'file', level: null, label: f.path.split('/').at(-1)!, members: [i], colour: f.isolated ? NEUTRAL : colour, size: fileSize(f, state.size), side, ghost: false, halo: f.isolated, status: null, relevant: relevant([i]) });
     };
-    const open = (key: string) => state.allFiles || state.expanded.has(key) || state.auto.has(key);
+    const open = (key: string) => isExpanded(state, key);
     function visit(g: Community, l: number, colour: string, hue: number | null) {
         const members = g.members.filter(i => visible.has(i));
         if (!members.length) return;
@@ -160,7 +161,7 @@ export function buildDelta(before: Overview, after: Overview, c: Comparison, sta
             const m = scope?.has(p.source) ?? false, n = scope?.has(p.target) ?? false;
             relevance ||= !scope || (state.boundaryOnly ? m !== n : m || n);
         }
-        if (from && to && ps.length) edges.push({ key: 'delta:' + edges.length, from, to, pairs: ps, status: r.status, relevant: relevance, evidence });
+        if (from && to && ps.length) edges.push({ key: 'delta:' + (r.before ? pairKey(...r.before) : '-') + ':' + (r.after ? pairKey(...r.after) : '-'), from, to, pairs: ps, status: r.status, relevant: relevance, evidence });
     }
     return { nodes: [...nodes.values()], edges, groups: [], internal: 0, hidden, total, mode: 'delta' };
 }
