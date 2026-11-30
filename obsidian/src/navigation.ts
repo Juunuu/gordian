@@ -91,12 +91,12 @@ export class Navigation {
     update(now = performance.now()): boolean {
         const f = this.flight;
         if (f) {
-            const p = f.duration ? Math.min(1, (now - f.start) / f.duration) : 1, t = ease(p);
+            const p = f.duration ? Math.max(0, Math.min(1, (now - f.start) / f.duration)) : 1, t = ease(p);
             this.controls.target.lerpVectors(f.from.target, f.to.target, t);
             this.distance = Math.exp(THREE.MathUtils.lerp(Math.log(f.from.distance), Math.log(f.to.distance), t));
             this.apply(f.from.q.clone().slerp(f.to.q, t));
-            if (p >= 1) { this.flight = null; f.done?.(); this.controls.update(); }
-            return true;
+            if (p >= 1) { this.flight = null; f.done?.(); this.controls.update(); this.changed(); }
+            return p < 1;
         }
         return this.controls.update();
     }

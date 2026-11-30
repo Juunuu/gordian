@@ -212,32 +212,31 @@ export class Physics {
         this.m.bodies.forEach((b, n) => this.bodyOf[this.index.get(b.id)!] = n);
         this.sim = this.m.bodies.length > 1 ? simulation(this.m, true).alpha(0) : null;
     }
-    get awake() { return !!this.sim && (this.sim.alpha() >= this.sim.alphaMin() || this.held.size > 0); }
-    /** Runs ticks within a frame budget. Returns true when coordinates changed. */
-    step(budget = 6): boolean {
+    get awake() { return !!this.sim && this.held.size === 0 && this.sim.alpha() >= this.sim.alphaMin(); }
+    /** One relaxation tick after release; dragging never runs the full simulation. */
+    step(): boolean {
         const sim = this.sim;
         if (!sim || !this.awake) return false;
-        const start = performance.now();
-        do sim.tick(1); while (sim.alpha() >= sim.alphaMin() && performance.now() - start < budget);
+        sim.tick(1);
         for (const b of this.m.bodies) { const i = this.index.get(b.id)! * 3; this.xyz[i] = b.x; this.xyz[i + 1] = b.y; this.xyz[i + 2] = b.z; }
         return true;
     }
-    /** Holds files at explicit coordinates (rigid group drag) and reheats gently. */
+    /** Moves held files directly without waking workspace physics. */
     hold(files: number[], at: (file: number) => Vec) {
         for (const f of files) {
             const p = at(f), n = this.bodyOf[f];
             this.xyz.set(p, f * 3);
             if (n < 0) continue;
             const b = this.m.bodies[n];
-            b.fx = p[0]; b.fy = p[1]; b.fz = p[2]; b.x = p[0]; b.y = p[1]; b.z = p[2];
+            b.fx = p[0]; b.fy = p[1]; b.fz = p[2]; b.x = p[0]; b.y = p[1]; b.z = p[2]; b.vx = b.vy = b.vz = 0;
             this.held.add(n);
         }
-        if (this.sim && this.held.size) this.sim.alphaTarget(.12).alpha(Math.max(this.sim.alpha(), .12));
     }
     release() {
+        const moved = this.held.size > 0;
         for (const n of this.held) { const b = this.m.bodies[n]; b.fx = b.fy = b.fz = null; }
         this.held.clear();
-        this.sim?.alphaTarget(0);
+        if (this.sim && moved) this.sim.alphaTarget(0).alpha(Math.max(this.sim.alpha(), .12));
     }
     position(file: number): Vec { return [this.xyz[file * 3], this.xyz[file * 3 + 1], this.xyz[file * 3 + 2]]; }
 }

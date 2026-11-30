@@ -12,7 +12,7 @@ export type Target =
     | { kind: 'file'; side: Side; id: string }
     | { kind: 'community'; side: Side; id: string; level: number }
     | { kind: 'scope'; side: Side; key: string }
-    | { kind: 'edge'; key: string; pairs: { side: Side; pair: Pair }[]; status: string }
+    | { kind: 'edge'; pairs: { side: Side; pair: Pair }[]; status: string }
     | { kind: 'pair'; side: Side; source: string; target: string }
     | { kind: 'history'; index: number }
     | { kind: 'diagnostics' };
@@ -357,7 +357,7 @@ export class Dashboard {
         el(row, 'span', 'gd-pair-name', `${M.fileName(o.files.get(p.source))} → ${M.fileName(o.files.get(p.target))}`);
         el(row, 'span', 'gd-pair-meta', plural(p.count, 'record'));
         row.title = `${o.files.get(p.source)?.path} → ${o.files.get(p.target)?.path}\n${p.kinds.map(M.kindName).join(', ')}`;
-        row.addEventListener('click', () => this.push(() => this.pair(o, p)));
+        row.addEventListener('click', () => this.host.selectTarget({ kind: 'pair', side: o.side, source: p.source, target: p.target }));
     }
     edge(pairs: { side: Side; pair: Pair }[], status: string) {
         if (pairs.length === 1) { const o = this.host.obs[pairs[0].side]; if (o) this.pair(o, pairs[0].pair); return; }

@@ -2,7 +2,7 @@
  * inference: every value is a count or a Core-provided measurement. Missing
  * information is null, never zero. */
 import type { Community, Context, FileFact, Overview, Pair } from './artifacts';
-export type Facts = { facts: Overview; files: Map<string, FileFact>; incoming: Map<string, Pair[]>; outgoing: Map<string, Pair[]>; contexts: Map<string, Context> };
+export type Facts = { facts: Overview; files: Map<string, FileFact>; incoming: Map<string, Pair[]>; outgoing: Map<string, Pair[]>; contexts: Map<string, Context>; owners?: Map<string, Community>[] };
 export const ROLE_NAMES: Record<string, string> = { implementation: 'Implementation', 'integration-test': 'Integration tests', example: 'Examples', 'test-support': 'Test support', 'build-script': 'Build scripts', bench: 'Benchmarks', benchmark: 'Benchmarks', unknown: 'Unclassified' };
 export const roleName = (r: string) => ROLE_NAMES[r] ?? r.replace(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
 export const STATUS_NAMES: Record<string, string> = { active: 'In the analysed build', isolated: 'In the analysed build · no dependencies observed', inactive: 'Outside the analysed build', referenced: 'Referenced from the analysed build' };
@@ -31,7 +31,7 @@ function neighbours(links: { other: string; direction: 'in' | 'out'; count: numb
     return [...by.values()].sort((a, b) => b.inPairs + b.outPairs - a.inPairs - a.outPairs || b.inEvidence + b.outEvidence - a.inEvidence - a.outEvidence || a.label.localeCompare(b.label));
 }
 export function fileSummary(o: Facts, id: string, level: number) {
-    const incoming = o.incoming.get(id) ?? [], outgoing = o.outgoing.get(id) ?? [], owner = owners(o.facts, level);
+    const incoming = o.incoming.get(id) ?? [], outgoing = o.outgoing.get(id) ?? [], owner = o.owners?.[Math.min(level, o.facts.levels.length - 1)] ?? owners(o.facts, level);
     const links: Link[] = [...incoming.map(pair => ({ file: pair.source, direction: 'in' as const, pair })), ...outgoing.map(pair => ({ file: pair.target, direction: 'out' as const, pair }))];
     const kinds = new Map<string, number>();
     for (const l of links) for (const k of l.pair.kinds) kinds.set(k, (kinds.get(k) ?? 0) + 1);
@@ -47,7 +47,7 @@ export function fileSummary(o: Facts, id: string, level: number) {
     };
 }
 export function communitySummary(o: Facts, g: Community, level: number) {
-    const members = new Set(g.members), owner = owners(o.facts, level), links: { other: string; direction: 'in' | 'out'; count: number }[] = [];
+    const members = new Set(g.members), owner = o.owners?.[Math.min(level, o.facts.levels.length - 1)] ?? owners(o.facts, level), links: { other: string; direction: 'in' | 'out'; count: number }[] = [];
     let internal = 0, internalEvidence = 0, inEvidence = 0, outEvidence = 0;
     for (const p of o.facts.pairs) {
         const a = members.has(p.source), b = members.has(p.target);
@@ -73,12 +73,17 @@ export function communitySummary(o: Facts, g: Community, level: number) {
         largest: [...known].sort((a, b) => b.lines! - a.lines! || a.path.localeCompare(b.path)),
     };
 }
+export function sourceLines(files: Iterable<FileFact | undefined>) {
+    let lines = 0, known = 0, unavailable = 0;
+    for (const f of files) { if (f?.lines == null) unavailable++; else { lines += f.lines; known++; } }
+    return { lines: known ? lines : null, unavailable };
+}
 export function workspaceSummary(o: Facts, level: number) {
-    const known = o.facts.files.filter(f => f.lines !== null), status = new Map<string, number>();
+    const measured = sourceLines(o.facts.files), status = new Map<string, number>();
     for (const f of o.facts.files) status.set(f.status, (status.get(f.status) ?? 0) + 1);
     const groups = o.facts.levels[Math.min(level, o.facts.levels.length - 1)] ?? [];
     return {
-        files: o.facts.files.length, lines: known.reduce((n, f) => n + f.lines!, 0), unavailableLines: o.facts.files.length - known.length,
+        files: o.facts.files.length, lines: measured.lines, unavailableLines: measured.unavailable,
         dependencies: o.facts.pairs.length, evidence: o.facts.pairs.reduce((n, p) => n + p.count, 0),
         communities: groups.filter(g => g.members.length > 1).length, singletons: groups.filter(g => g.members.length === 1).length,
         status: [...status].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value),

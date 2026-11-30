@@ -293,9 +293,10 @@ export class Observation {
     readonly files: Map<string, FileFact>;
     readonly pairs: Map<string, Pair>;
     readonly contexts: Map<string, Context>;
+    readonly owners: Map<string, Community>[];
     readonly incoming = new Map<string, Pair[]>();
     readonly outgoing = new Map<string, Pair[]>();
-    constructor(readonly store: ArtifactStore, readonly side: Side, readonly descriptor: Descriptor, readonly facts: Overview) { this.files = new Map(facts.files.map(f => [f.id, f])); this.pairs = new Map(facts.pairs.map(p => [pairKey(p.source, p.target), p])); this.contexts = new Map(facts.contexts.map(c => [c.id, c])); for (const p of facts.pairs) {
+    constructor(readonly store: ArtifactStore, readonly side: Side, readonly descriptor: Descriptor, readonly facts: Overview) { this.owners = facts.levels.map(groups => new Map(groups.flatMap(g => g.members.map(id => [id, g] as const)))); this.files = new Map(facts.files.map(f => [f.id, f])); this.pairs = new Map(facts.pairs.map(p => [pairKey(p.source, p.target), p])); this.contexts = new Map(facts.contexts.map(c => [c.id, c])); for (const p of facts.pairs) {
         const a = this.outgoing.get(p.source) ?? [];
         a.push(p);
         this.outgoing.set(p.source, a);
