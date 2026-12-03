@@ -1,6 +1,6 @@
 """Observed seams and bounded investigation scopes; no semantic discovery."""
 from collections import Counter, defaultdict
-from capture import require
+from common import require
 from snapshot import digest, fingerprint
 from graph import project, selected_contexts
 from analysis import VERSION, validate_analysis
@@ -17,7 +17,7 @@ def topology(index, partition):
     try:
         import networkx as nx
     except ImportError as e:
-        from capture import MapError
+        from common import MapError
         raise MapError('Install the analysis dependency: pip install -r requirements-analysis.txt') from e
     require(nx.__version__==VERSION, 'Audit requires NetworkX '+VERSION)
     directed=nx.DiGraph(); directed.add_nodes_from(sorted(index['graph']['nodes'])); directed.add_edges_from(sorted(index['edges']))

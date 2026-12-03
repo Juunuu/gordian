@@ -2,10 +2,10 @@
 from collections import Counter, defaultdict, deque
 import json
 import re
-from capture import require
+from common import require
 from evidence import Evidence
 from graph import selection, matches, context_label, workspace_pair, file_status
-from snapshot import Snapshot, fingerprint, digest
+from snapshot import site_file, fingerprint, digest
 from roles import classify, target_role
 from naming import composition, module_paths
 
@@ -33,7 +33,7 @@ def resolve(ev, *, files=(), symbol=None, community=None, seam=None, island=None
     members={ev.resolve_file(f) for f in files}; entity=None; sides=None; label=None; ident=None; architectural=None; side_labels=None; origins=[]; tag=None
     if symbol:
         entity=ev.resolve_entity(symbol,members or None)
-        members={Snapshot.site_file(entity['source'])}; kind='symbol'; ident=entity['id']
+        members={site_file(entity['source'])}; kind='symbol'; ident=entity['id']
     elif community:
         require(partition is not None,'Community requires --analysis or --audit')
         row=pick(partition['communities'],community,'community'); kind='community'
@@ -87,7 +87,7 @@ def short_ids(ids):
     return {i:i[:n] for i in ids}
 
 
-EVIDENCE_SCOPES=('workspace','internal','external','sysroot','other','all')
+EVIDENCE_SCOPES=('workspace','internal','external','runtime','other','all')
 
 
 def category(r, files):
@@ -97,7 +97,7 @@ def category(r, files):
     if r['resolution'] not in ('resolved','contract') or a is None or b is None: return 'other'
     if a==b and files[a]['workspace']: return 'internal'
     outside=[files[i] for i in (a,b) if not files[i]['workspace']]
-    if any(f['path'].startswith('sysroot/') for f in outside): return 'sysroot'
+    if any(f['scope']=='runtime' for f in outside): return 'runtime'
     return 'external' if outside else 'other'
 
 
@@ -174,7 +174,7 @@ def grouped(ev, rows, scope, discovery, discovery_kinds, entity_refs, ctx_refs, 
 def source_entry(ev, i, start, end, policy):
     data=ev.source(i); require(0<=start<=end<=len(data),'Invalid source range')
     return dict(type='source',policy=policy,path=ev.path(i),bytes=[start,end],
-                lines=list(ev.lines(dict(file=i,bytes=[start,end]))),source=data[start:end].decode('utf-8'))
+                lines=list(ev.lines(dict(file=i,bytes=[start,end]))),language=ev.files[i]['language'],source=data[start:end].decode(ev.files[i]['encoding'],errors='replace'))
 
 
 def source_entries(ev, scope, rows, supporting=False):
@@ -228,8 +228,8 @@ def safe(v):
 def path_aliases(paths, reserved=()):
     """A small deterministic dictionary of repeated physical directory prefixes."""
     counts=Counter(p.rsplit('/',1)[0]+'/' for p in paths if '/' in p)
-    # Prefer shared crate source roots over individual directories.
-    roots=Counter('/'.join(p.split('/')[:3])+'/' for p in paths if p.startswith('crates/') and len(p.split('/'))>3 and p.split('/')[2]=='src')
+    # Prefer shared source-directory prefixes over individual directories.
+    roots=Counter('/'.join(p.split('/')[:2])+'/' for p in paths if len(p.split('/'))>2)
     counts.update(roots)
     aliases={}
     for prefix,n in sorted(counts.items(),key=lambda x:(-x[1]*len(x[0]),x[0])):
@@ -261,7 +261,7 @@ def entry_md(e, primary=None, aliases=None, meta=None):
     t=e['type']
     if t=='source':
         text=e['source']; n=max([2]+[len(x) for x in re.findall(r'`+',text)])+1; fence='`'*n
-        return '\n### '+compact({k:v for k,v in e.items() if k!='source'})+'\n'+fence+'rust\n'+text+('' if text.endswith('\n') else '\n')+fence+'\n'
+        return '\n### '+compact({k:v for k,v in e.items() if k!='source'})+'\n'+fence+re.sub(r'[^a-zA-Z0-9_+-]','',e.get('language',''))+'\n'+text+('' if text.endswith('\n') else '\n')+fence+'\n'
     if t=='evidence':
         def endpoint(path,name,ref,unknown):
             return p(path)+('::'+(name or '<unnamed>')+'@'+ref if ref else unknown)
@@ -318,7 +318,7 @@ def markdown_header(meta, heading):
         lines.append(k.capitalize()+': '+text)
     lines.append('Workspace pairs: '+', '.join(f'{k} {v}' for k,v in m['workspace_pairs'].items()))
     lines.append('Records: '+', '.join(f'{k} {v}' for k,v in m['categories'].items() if v)+'; '+str(m['outside_discovery_selection_records'])+' outside discovery selection; '+str(m['outside_discovery_graph_records'])+' outside discovery graph')
-    lines.append('Partial/static evidence ≠ completeness or test coverage. Tests requested: '+str(m['capture_tests_requested'])+'; omitted units: '+str(m['omitted_units'])+'. Inline-test ownership unavailable.')
+    lines.append('Static evidence does not establish completeness. Omitted contexts: '+str(m['omitted_units'])+'. See capture limitations.')
     cov=m['coverage']
     if cov:lines.append('Coverage observations: '+', '.join(f'{k} {v}' for k,v in cov.items() if k!='records'))
     if m.get('discovery_measurements'):
@@ -328,7 +328,7 @@ def markdown_header(meta, heading):
     if m.get('related_file'):lines.append('Related: '+safe(m['related_file']))
     if m.get('evidence_ids'):lines.append('Evidence IDs: '+','.join(m['evidence_ids']))
     lines.append('Evidence: '+m['evidence_scope']+'; source: '+m['source_policy']+'. Pairs: discovery+extra; # = example ID; ?owner = unknown.'+(' Non-workspace detail deferred by policy: '+str(m['policy_deferred_records'])+'.' if m['policy_deferred_records'] else ''))
-    lines.append('More: --detail evidence/complete (complete requires --output FILE); --evidence-scope all/internal/external/sysroot/other; --related-file; --evidence-kind; --evidence-id; contexts.')
+    lines.append('More: --detail evidence/complete (complete requires --output FILE); --evidence-scope all/internal/external/runtime/other; --related-file; --evidence-kind; --evidence-id; contexts.')
     return '\n'.join(lines)+'\n\n'
 
 
@@ -406,7 +406,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
     directions=('A→B','B→A') if scope['sides'] else ('incoming','outgoing','internal')
     meta=dict(snapshot=fingerprint(s),scope=scope['kind'],detail=detail,primary_count=len(members),
               discovery=dp,evidence=ep,record_directions={k:counts[k] for k in directions},workspace_pairs={k:pair_counts[k] for k in directions},
-              outside_discovery_selection_records=outside,outside_discovery_graph_records=outside_graph,status=s['status'],limitations='Static evidence; absence is not independence or behavioural coverage. Test-target membership is not entity ownership; inline test ownership is not preserved in schema 2. See snapshot limitations.',
+              outside_discovery_selection_records=outside,outside_discovery_graph_records=outside_graph,status=s['status'],limitations='Static evidence; absence is not independence or behavioural coverage. Source roles do not establish entity ownership. See snapshot limitations.',
               source_policy='primary + supporting' if supporting else 'primary' if include_source else 'none',
               max_bytes=budget, retrieval='Repeat scope with --detail evidence or --detail complete --output FILE; narrow with --related-file, --evidence-kind or --evidence-id. Complete output is canonical JSON; use contexts for full context IDs.')
     coverage=Counter()
@@ -419,7 +419,6 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
     meta['policy_deferred_records']=len(rows)-len(detail_rows) if detail!='complete' else 0
     if detail=='briefing' and not entity:meta['briefing_note']='Pair and category aggregates are summaries, not occurrence-level detail.'
     meta['selected_context_counts']={'discovery':len(dc),'evidence':len(ec)}
-    meta['capture_tests_requested']=s['selection'].get('all_targets')
     meta['omitted_units']=len(s['omitted_units'])
     if scope['kind'] in ('file','symbol') or detail=='complete': meta['primary']=sorted(ev.path(i) for i in members)
     if format=='markdown':

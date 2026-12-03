@@ -1,6 +1,6 @@
 """Louvain partitions and descriptive measurements of the directed projection."""
 import math
-from capture import MapError, require
+from common import MapError, require
 from graph import project
 from snapshot import fingerprint
 from evidence import Evidence

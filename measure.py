@@ -3,7 +3,7 @@
 The index is transient; no semantic records or independent graph are persisted.
 """
 from collections import Counter, defaultdict
-from capture import require
+from common import require
 from graph import selected_contexts
 from evidence import Evidence, edge_indexes
 

@@ -6,7 +6,7 @@ validated/generated projections. No GUI dependency, no persistent index service.
 from collections import defaultdict
 import hashlib
 from pathlib import Path
-from capture import require
+from common import require
 from snapshot import canonical, digest, fingerprint
 from evidence import Evidence
 from roles import classify

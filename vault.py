@@ -12,7 +12,7 @@ from context import grouped, render, short_ids
 from evidence import Evidence, edge_indexes
 from roles import classify
 from naming import composition, module_paths
-from capture import require
+from common import require
 
 
 def note_path(logical):
@@ -63,7 +63,7 @@ def colour(ident):
 
 
 def coverage_report(snapshot):
-    result={k:snapshot[k] for k in ('status','selection','engine_revision','coverage','diagnostics',
+    result={k:snapshot[k] for k in ('status','selection','producers','coverage','diagnostics',
                                     'limitations','omitted_units','file_coverage','diagnostic_sites')}
     for k in ('omitted_units','file_coverage','diagnostic_sites'): result[k]=sorted(result[k],key=canonical)
     return result
@@ -172,7 +172,7 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
             for r in historical_rows[i]:
                 v=r['after'] or r['before']
                 lines.append('- '+md(' → '.join(v['paths']))+': '+r['status'])
-        lines+=['','## Source','',fence+'rust',text,fence,'']
+        lines+=['','## Source','',fence+re.sub(r'[^a-zA-Z0-9_+-]','',f['language']),text,fence,'']
         p.write_text('\n'.join(lines),encoding='utf-8')
     # Navigation notes are outside files/. Never create artificial source-to-source links.
     lines=['# Gordian architecture map','','Static semantic dependencies.','',
@@ -189,9 +189,9 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
            '- Seam participants: `path:files/ tag:#gordian/seam/TAG`',
            '- Audit-island primary members: `path:files/ tag:#gordian/island/TAG`',
            'Colour groups do not spatially cluster files. Test roles are not behavioural coverage.',
-           '', '## Originating compilation contexts','']
+           '', '## Originating observation contexts','']
     lines += [f'- {md(context_label(contexts[c]))} — `{ctx_refs[c]}` = `{c}`' for c in chosen]
-    if not chosen: lines.append('- No selected compilation contexts.')
+    if not chosen: lines.append('- No selected observation contexts.')
     lines+=['','## File status','', 'Active = observed membership with a projected edge; isolated = observed membership without a projected edge; referenced = endpoint without selected membership (including origin-only evidence); inactive = neither selected membership nor an incident projected edge. All files remain visible in the vault. Inactive files are excluded from clustering.']
     for status in ('active','referenced','isolated','inactive'):
         ids=[i for i,n in graph['nodes'].items() if n['status']==status]
@@ -206,7 +206,7 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
     if audit is not None:
         lines+=['','## Audit','', '[[seams/Index|Seam index]]', '[[islands/Index|Audit-island index]]', 'Complete analytical artifact: audit.json.']
     lines+=['','## Coverage and limitations','']+['- '+x for x in snapshot['limitations']]
-    if snapshot['omitted_units']: lines += ['','Some compilation units were omitted; see coverage.json in this vault.']
+    if snapshot['omitted_units']: lines += ['','Some observation contexts were omitted; see coverage.json in this vault.']
     (directory/'Overview.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
     colors=[dict(query='tag:#gordian/assignment/unassigned (tag:#gordian/role/integration-test OR tag:#gordian/role/test-support)',color=dict(a=1,rgb=0xD39B42)),dict(query='tag:#gordian/status/inactive',color=dict(a=1,rgb=0x808080)),
             dict(query='tag:#gordian/status/isolated',color=dict(a=1,rgb=0xB0B0B0))]
@@ -277,7 +277,7 @@ def write_audit(directory,audit,partition,files,notes,contexts):
             '# '+md(r['label']),'',f'Graph filter: `path:files/ tag:#gordian/{kind}/{r["tag"]}`',
             'Discovery projection: '+md(audit['discovery_projection']),
             'Secondary measurement projection: '+md(audit['measurement_projection']),
-            f'Partition level: {audit["level"]}; snapshot status: {audit["snapshot_status"]}.', '', '### Selected compilation contexts','',
+            f'Partition level: {audit["level"]}; snapshot status: {audit["snapshot_status"]}.', '', '### Selected observation contexts','',
             *['- '+md(context_label(contexts[c])) for c in audit['compilation_contexts']],
             '', 'Static observations only; no architectural verdict. Complete pair/evidence IDs: [audit artifact](../audit.json); canonical occurrence records: originating snapshot.json.','', *['- '+md(x) for x in audit['limitations']], '']
     associated=defaultdict(list)

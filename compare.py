@@ -1,7 +1,7 @@
 """Historical correspondence over immutable snapshots. No semantic discovery."""
 from collections import Counter, defaultdict
-from capture import require
-from snapshot import Snapshot, fingerprint, digest, canonical
+from common import require
+from snapshot import site_file, fingerprint, digest, canonical
 from evidence import Evidence
 from graph import project, selection
 from measure import prepare, scope
@@ -42,10 +42,9 @@ def contexts_correspond(a,b,fm):
         if side==0 and i in fm: return b.files[fm[i]]['path']
         return c['root']
     def anchor(c,ev,side):
-        return (c.get('package'),root(c,ev,side),c.get('target_name'),tuple(sorted(c.get('target_kind',[]))),c.get('test'),c.get('member'),c.get('host_unit'),c.get('model'))
+        return (c['producer'],root(c,ev,side),canonical(c['anchor']))
     def config(c,ev,side):
-        # A nonmember package version/source identity is not interchangeable.
-        return (anchor(c,ev,side),c.get('target'),c.get('edition'),tuple(sorted(c.get('cfg',[]))),tuple(sorted(c.get('crate_types',[]))),tuple(sorted(c.get('emit',[]))),None if c.get('member') else c.get('version'))
+        return (anchor(c,ev,side),canonical(c['configuration']))
     x,y=a.contexts,b.contexts
     exact={i:i for i in x.keys() & y.keys()}
     xr={i:c for i,c in x.items() if i not in exact}; yr={i:c for i,c in y.items() if i not in exact}
@@ -60,20 +59,16 @@ def contexts_correspond(a,b,fm):
 
 def compatibility(a,b,cm,requested,after_requested=None):
     x,y=a.snapshot,b.snapshot; sx,sy=x['selection'],y['selection']
-    global_fields=('target','toolchain')
-    incompatible=[k for k in ('schema','engine_revision') if x.get(k)!=y.get(k)]
-    incompatible += [k for k in global_fields if sx.get(k)!=sy.get(k)]
+    incompatible_producers={p for p in x['producers'].keys() & y['producers'].keys() if x['producers'][p]['compatibility']!=y['producers'][p]['compatibility']}
+    incompatible=['producer:'+p for p in sorted(incompatible_producers)]
     changed={k:[sx.get(k),sy.get(k)] for k in sorted(sx.keys()|sy.keys()) if sx.get(k)!=sy.get(k)}
     left=set(a.contexts) if requested is None else set(requested)
     right=set(b.contexts) if after_requested is None else set(after_requested)
     if requested is not None and after_requested is None: right={cm[i] for i in left if i in cm}
-    selected={i:j for i,j in cm.items() if i in left and j in right} if not incompatible else {}
+    selected={i:j for i,j in cm.items() if i in left and j in right and a.contexts[i]['producer'] not in incompatible_producers}
     excluded=[sorted(left-selected.keys()),sorted(right-set(selected.values()))]
-    uncertain=[k for k in global_fields if k not in sx or k not in sy]
-    # Snapshot schema records only upstream engine revision, not local extractor binary/hash.
-    issues=['Static observations only; absence is not proof of removal or behavioural equivalence.',
-            'Local extractor build identity and full compiler environment are not captured in schema 2.']
-    if uncertain: issues.append('Capture metadata unavailable: '+', '.join(uncertain))
+    uncertain=[]
+    issues=['Static observations only; absence is not proof of removal or behavioural equivalence.']
     if incompatible: issues.append('Incompatible capture: '+', '.join(incompatible))
     if changed: issues.append('Capture selection changed; compare corresponding contexts only.')
     if any(excluded): issues.append('Unmatched or excluded contexts are not compared.')
@@ -95,7 +90,7 @@ def compatibility(a,b,cm,requested,after_requested=None):
                       candidate_unscoped or (unresolved_count_changed and not unresolved_totals_match))
     warning = global_warning or unresolved_count_changed
     if warning: issues.append('Coverage or diagnostics changed; missing observations are not verified removals.')
-    status='incompatible' if incompatible else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or uncertain else 'equivalent-observed-configuration'
+    status='incompatible' if incompatible and not selected else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or uncertain or incompatible else 'equivalent-observed-configuration'
     return selected,dict(status=status,selection_changes=changed,excluded_before=excluded[0],excluded_after=excluded[1],
         incompatible_fields=incompatible,coverage_warning=warning,global_coverage_warning=global_warning,degraded_capture=degraded,limitations=issues,
         before={k:(sorted(x[k],key=canonical) if k=='omitted_units' else x[k]) for k in ('status','coverage','diagnostics','omitted_units')},after={k:(sorted(y[k],key=canonical) if k=='omitted_units' else y[k]) for k in ('status','coverage','diagnostics','omitted_units')}), right_unresolved
@@ -131,15 +126,15 @@ def inventory(a,b,fm,amb):
 
 def entities_correspond(a,b,fm,cm):
     def key(e,ev,side):
-        i=Snapshot.site_file(e['source']); m=ev.modules.get(e['module']); c=e['context']
-        if i is None or m is None or c is None or not e['name'] or i not in ev.paths:return None
+        i=site_file(e['source']); m=ev.modules.get(e['module']); c=e['context']
+        if i is None or c is None or not e['name'] or i not in ev.paths:return None
         if side==0:
             if i not in fm or c not in cm:return None
             i,c=fm[i],cm[c]
         elif c not in mapped_contexts or i not in mapped_files:return None
         # Span offsets are not historical identity. Expanded definitions lack reliable ownership.
         if 'file' not in e['source']:return None
-        return (i,c,tuple(m['path']),e['kind'],e['name'])
+        return (i,c,tuple(m['path']) if m else (),e['kind'],e.get('qualified') or e['name'])
     mapped_contexts=set(cm.values()); mapped_files=set(fm.values())
     # Even identical canonical IDs are not sufficient for ambiguous same-name entities after edits.
     return unique_pairs(a.entities,b.entities,lambda e:key(e,a,0),lambda e:key(e,b,1))
@@ -190,7 +185,7 @@ def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None):
             if {cm[c] for c in old['active_contexts'] if c in cm}!={c for c in new['active_contexts'] if c in cr}: flags.append('active membership changed')
             for c in set(a.coverage.get(i,{}))&cm.keys():
                 before=a.coverage[i][c]; after=b.coverage.get(j,{}).get(cm[c])
-                if after is None or any(after[k]>before[k] for k in ('unresolved','other_diagnostics','macro_errors')) or (old['sha256']==new['sha256'] and after['considered']<before['considered']):flags.append('endpoint coverage degraded')
+                if after is None or any(after.get(k,0)>before.get(k,0) for k in ('unresolved','diagnostic_count')) or (old['sha256']==new['sha256'] and ('considered' in after and 'considered' in before and after['considered']<before['considered'])):flags.append('endpoint coverage degraded')
         if status=='observed-removal' and flags:status='no-longer-observed'
         rows.append(dict(status=status,before=describe(a,u),after=describe(b,v),limitations=sorted(set(flags)),
             before_composition=[dict(kind=k[0],resolution=k[1],baseline_context=k[2],count=n) for k,n in sorted(cu.items())],
@@ -471,7 +466,7 @@ def briefing(result,before,after,*,detail='briefing',format='markdown',budget=40
         if detail=='evidence' and result['entity_changes']:
             for row in result['entity_changes']['changed_groups']:
                 owner=a.entities[row['before_owner']];target=a.entities[row['before_target']]
-                if related and not {Snapshot.site_file(e['source']) for e in (owner,target)}&found:continue
+                if related and not {site_file(e['source']) for e in (owner,target)}&found:continue
                 yield dict(type='entity-change',owner=a.qualified(owner),target=a.qualified(target),kind=row['kind'],resolution=row['resolution'],counts=[len(row['before_evidence']),len(row['after_evidence'])],before_example=next(iter(row['before_evidence']),None),after_example=next(iter(row['after_evidence']),None)),0,False
         if result['community_evolution']:
             for row in result['community_evolution'].get('overlaps',[]):
