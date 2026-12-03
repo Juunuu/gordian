@@ -2,7 +2,11 @@ name: P7 ECMAScript acceptance
 on:
   push:
     branches: [dev/p7-ecmascript]
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
+concurrency:
+  group: p7-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
