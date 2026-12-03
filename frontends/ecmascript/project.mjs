@@ -1,0 +1,147 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const cpCompare = (a,b) => {
+    const x = Array.from(a, c => c.codePointAt(0)), y = Array.from(b, c => c.codePointAt(0));
+    for (let i=0;i<Math.min(x.length,y.length);i++) if (x[i]!==y[i]) return x[i]-y[i];
+    return x.length-y.length;
+};
+export function canonical(value) {
+    if (Array.isArray(value)) return '['+value.map(canonical).join(',')+']';
+    if (value !== null && typeof value === 'object') return '{'+Object.keys(value).sort(cpCompare).map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+    if (typeof value === 'number' && !Number.isSafeInteger(value)) throw Error('Nonportable canonical number');
+    if (value === undefined) throw Error('Undefined canonical value');
+    return JSON.stringify(value);
+}
+export const id = value => hash(canonical(value));
+export const slash = p => p.split(path.sep).join('/');
+export const source = p => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(p);
+export const declaration = p => /\.d\.[cm]?ts$/i.test(p);
+const ignored = new Set(['.git','node_modules','vendor','vendors','dist','build','out','coverage','target','.build','.cache','.next','.nuxt','.turbo','.venv','.obsidian']);
+const decoder = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+const compilerLib = path.dirname(fileURLToPath(import.meta.resolve('typescript')));
+export function inside(root,p) {
+    const r=path.relative(root,p);
+    return r==='' || (!path.isAbsolute(r) && r!=='..' && !r.startsWith('..'+path.sep));
+}
+export function offsets(text, bom=0) {
+    const result=new Uint32Array(text.length+1);
+    let i=0, n=bom;
+    for(const c of text) {
+        result[i]=n;
+        if(c.length===2) result[i+1]=n; // compiler token boundaries never bisect a surrogate pair
+        i+=c.length; n+=Buffer.byteLength(c,'utf8'); result[i]=n;
+    }
+    result[0]=bom;
+    return result;
+}
+
+export function discover(root) {
+    const captured=new Map(), failed=new Set(), excluded=new Set(), diagnostics=[], omitted=[];
+    const abs=p=>path.resolve(root,p);
+    function logical(p) {
+        p=abs(p);
+        if(inside(compilerLib,p)) return 'runtime/typescript/'+slash(path.relative(compilerLib,p));
+        const relative=slash(path.relative(root,p));
+        if(inside(root,p) && !relative.split('/').includes('node_modules')) return 'workspace/'+(relative||'.root');
+        return 'external/'+relative.split('/').map(x=>x==='..'?'%parent':encodeURIComponent(x)).join('/');
+    }
+    function readFile(p) {
+        p=abs(p);
+        if(captured.has(p)) return captured.get(p).text;
+        if(failed.has(p)) return undefined;
+        try {
+            const bytes=fs.readFileSync(p);
+            const raw=decoder.decode(bytes);
+            const bom=raw.startsWith('\uFEFF')?3:0;
+            const text=bom?raw.slice(1):raw;
+            captured.set(p,{bytes,text,bom,sha256:hash(bytes)});
+            return text;
+        } catch(e) {
+            if(e.code!=='ENOENT' && e.code!=='ENOTDIR' && e.code!=='EISDIR') {
+                omitted.push({scope:logical(p),reason:'unreadable or non-UTF-8 compiler input'});
+            }
+            failed.add(p);
+            return undefined;
+        }
+    }
+    function walk() {
+        const result=[];
+        function visit(dir) {
+            for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>cpCompare(a.name,b.name))) {
+                const p=path.join(dir,e.name);
+                if(e.isDirectory() && !ignored.has(e.name) && !excluded.has(p)) visit(p);
+                else if(e.isFile() && (source(p)||['package.json','tsconfig.json','jsconfig.json'].includes(e.name))) result.push(p);
+            }
+        }
+        visit(root); return result;
+    }
+    const initial=walk();
+    const projects=new Map();
+    const sys={...ts.sys,readFile,getCurrentDirectory:()=>root,onUnRecoverableConfigFileDiagnostic:d=>diagnostics.push(d)};
+    function config(p) {
+        p=abs(p);
+        if(projects.has(p)) return projects.get(p);
+        if(!inside(root,p)) { omitted.push({scope:logical(p),reason:'project reference outside workspace'}); return null; }
+        const entry={path:p,parsed:null,refs:[]}; projects.set(p,entry);
+        const parsed=ts.getParsedCommandLineOfConfigFile(p,{},sys);
+        if(!parsed) { omitted.push({scope:logical(p),reason:'compiler configuration unavailable'}); return entry; }
+        entry.parsed=parsed;
+        diagnostics.push(...parsed.errors);
+        for(const dir of [parsed.options.outDir,parsed.options.declarationDir]) if(dir && inside(root,dir) && dir!==root) excluded.add(abs(dir));
+        entry.refs=(parsed.projectReferences??[]).map(ref=>ts.resolveProjectReferencePath(ref)).sort(cpCompare).map(config).filter(Boolean);
+        return entry;
+    }
+    for(const p of initial) if(/(?:^|[\\/])[tj]sconfig\.json$/.test(p)) config(p);
+    const inventory=walk().filter(source);
+    for(const p of inventory) readFile(p);
+    const manifests=initial.filter(p=>path.basename(p)==='package.json').sort((a,b)=>b.length-a.length||cpCompare(a,b));
+    for(const p of manifests) readFile(p);
+    const packageOf=p=>manifests.find(m=>inside(path.dirname(m),p))??null;
+    const packageName=p=>{
+        const m=packageOf(p);
+        if(m) { try { return JSON.parse(readFile(m)).name||logical(path.dirname(m)); } catch {} }
+        return logical(root);
+    };
+    // An explicit project controls its scope, including exclusions. Only otherwise
+    // unconfigured package scopes receive a synthetic compiler environment.
+    const groups=new Map();
+    for(const p of inventory) {
+        if([...projects.values()].some(e=>inside(path.dirname(e.path),p))) continue;
+        const anchor=packageOf(p)??path.join(root,'package.json');
+        if(!groups.has(anchor)) groups.set(anchor,[]);
+        groups.get(anchor).push(p);
+    }
+    for(const [anchor,fileNames] of groups) projects.set(anchor,{
+        path:anchor,refs:[],synthetic:true,parsed:{fileNames,options:{
+            allowJs:true,checkJs:false,noEmit:true,target:ts.ScriptTarget.ESNext,
+            module:ts.ModuleKind.NodeNext,moduleResolution:ts.ModuleResolutionKind.NodeNext,
+            jsx:ts.JsxEmit.Preserve,resolveJsonModule:true,skipLibCheck:true
+        },errors:[]}
+    });
+    const normalize=value=>{
+        if(Array.isArray(value)) return value.map(normalize);
+        if(value && typeof value==='object') return Object.fromEntries(Object.entries(value).filter(([k,v])=>k!=='configFile'&&v!==undefined).map(([k,v])=>[k,normalize(v)]));
+        return typeof value==='string'&&path.isAbsolute(value)?logical(value):value;
+    };
+    function stable() {
+        for(const [p,c] of captured) if(hash(fs.readFileSync(p))!==c.sha256) throw Error('Compiler input changed: '+logical(p));
+        for(const p of failed) if(fs.existsSync(p)&&fs.statSync(p).isFile()&&!omitted.some(o=>o.scope===logical(p))) throw Error('Compiler input appeared: '+logical(p));
+        if(canonical(walk().filter(source))!==canonical(inventory)) throw Error('Workspace inventory changed during extraction');
+    }
+    function program(entry) {
+        const {options,fileNames,projectReferences}=entry.parsed;
+        const host=ts.createCompilerHost(options,true);
+        host.getCurrentDirectory=()=>root;
+        host.readFile=readFile;
+        host.writeFile=()=>{throw Error('Frontend never emits compiler output');};
+        host.useSourceOfProjectReferenceRedirect=()=>true;
+        return ts.createProgram({rootNames:fileNames,options,projectReferences,host});
+    }
+    const workspace=p=>inside(root,p)&&!slash(path.relative(root,p)).split('/').includes('node_modules')&&!slash(path.relative(root,p)).split('/').some(x=>ignored.has(x))&&![...excluded].some(d=>inside(d,p));
+    return {root,logical,readFile,captured,inventory,projects,diagnostics,omitted,packageName,normalize,stable,program,workspace,excluded};
+}
