@@ -560,3 +560,18 @@ Observatory loader acceptance must use the generated Python artifacts in additio
 ## P9 — Polyglot workspaces (2026-12-03)
 
 Base P8: `2a3e8d9fafd08a7e5bcda2bebb4c29ad4f30d99a`. The implementation retains schema 3 and independent producer bundles, adds discovery, offline composition, common-root Rust normalization, producer-scoped comparison warnings, and Observatory language filters and presentation. No new dependencies or hosted workflows. Synthetic composition/discovery/publication witnesses are in `tests/test_polyglot.py`. Run `bash test.sh --python-only` and the existing frontend and Observatory test commands above. Full repository capture (with explicit Rust trust), Bookling nested Tauri capture, Bawi native regression, deterministic repeat, historical compare and physical Observatory acceptance are required; no claim of executed acceptance is made here.
+
+
+### Executed focused P9 witnesses
+
+Implementation revision: `bed67b55755de239ddfa3570e150f7773a917c7c`. Direct checkout in the execution container was unavailable (GitHub DNS/network failure); no native Rust compiler or pinned ECMAScript dependencies were available there. Ten modules were reconstructed from repository contents and verified against the exact Git blob hashes: common.py, snapshot.py, compose.py, capture.py, graph.py, evidence.py, frontends/python/project.py and the three discovery hooks. The eight capture/discovery/validation modules passed Python compilation; graph and evidence were also imported and exercised. CPython 3.13.5.
+
+**PASS**, focused synthetic witnesses (not a full acceptance run):
+- Byte-identical canonical output and equal fingerprints for reversed bundle input ordering; shared source deduplication, union of roles/context membership, preserved relationship IDs and typed evidence; all four unchanged graph projections and captured source excerpts.
+- Rejection of conflicting source bytes, duplicate capture names and tampered captured source.
+- Actual discovery hooks: JS/TS, extensionless Python, two independent nested Cargo scopes with a workspace member; excluded target tree; detected source change.
+- With synthetic producer invocations, no published output on producer failure, changed discovery inputs or changed live captured source.
+- Producer-specific option routing and rejection of attempts to override the staging destination or common root.
+- The compatibility/unresolved-origin and directed-pair-change functions were reconstructed as exact source fragments (matching length and FNV-1a checks of the remote text). With real Evidence, graph and composed bundles, a degraded producer's missing relationship was classified as no-longer-observed while the other producer's missing relationship remained an observed-removal.
+
+**Not executed:** the complete committed test_polyglot.py suite, CLI/default-vault publication success path, full core regression suite, actual native Rust/ECMAScript/Python mixed capture and repeat, real-project historical comparison, Observatory TypeScript build and artifact loader/UI acceptance. P8 full-scale Python performance acceptance also remains outstanding. These are limitations of validation, not claims of completion.
