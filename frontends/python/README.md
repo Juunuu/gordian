@@ -1,6 +1,6 @@
 # Python semantic frontend
 
-Install into a trusted Python 3.11+ environment (local acceptance used CPython 3.11). Jedi 0.20.0 and Parso 0.8.7 are the only new dependencies. After installation capture is offline and needs no Node.js or Rust tooling.
+Install into a trusted Python 3.11+ environment (local acceptance used CPython 3.13.5). Jedi 0.20.0 and Parso 0.8.7 are the only new dependencies. After installation capture is offline and needs no Node.js or Rust tooling.
 
 ```bash
 python -m pip install -r frontends/python/requirements.txt
@@ -19,7 +19,7 @@ AST supplies lexical ownership, declarations, syntax operations and locations. J
 
 Discovery covers flat, src and namespace layouts, .py, .pyi and extensionless Python-shebang scripts. Statically readable project names and simple package-root mappings in pyproject.toml/setup.cfg are considered; executable packaging and arbitrary backend configuration are not evaluated. Dependency search uses trusted interpreter installation paths and explicit static dependency directories; no project dependency installation or virtual environment activation. Excluded build, vendor, virtual environment and cache directories are not workspace inventory. Non-workspace references remain external. Missing dependency resolution is visible, not guessed.
 
-The context records interpreter, engine, logical roots and effective search configuration; source/configuration hashes are provenance, not context identities. Capture preserves UTF-8 bytes, BOM and line endings. Nonrepresentable encodings and unparseable sources are unavailable. AST byte and Jedi character positions are mapped through per-source indexes. Workspace state is checked before publication and the canonical verifier checks source hashes. External dependency content is not comprehensively captured or stability-verified; concurrent transient changes between checks are not excluded.
+The context records interpreter, engine, logical roots and effective search configuration; source/configuration hashes are provenance, not context identities. Capture preserves UTF-8 bytes, BOM and line endings. Nonrepresentable encodings are unavailable; unparseable UTF-8 sources retain their captured bytes but are omitted from active semantic extraction. AST byte and Jedi character positions are mapped through per-source indexes. Workspace state is checked before publication and the canonical verifier checks source hashes. External dependency content is not comprehensively captured or stability-verified; concurrent transient changes between checks are not excluded.
 
 ## Execution boundary
 
