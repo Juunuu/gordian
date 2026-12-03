@@ -1,0 +1,24 @@
+name: P6 portable acceptance
+on:
+  push:
+    branches: [dev/p6-language-independence]
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-analysis.txt
+      - run: bash test.sh --python-only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: obsidian
+      - run: npm run test:model && npm run build
+        working-directory: obsidian
