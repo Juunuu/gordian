@@ -2,7 +2,7 @@
 
 For installation and a guided introduction, see [README.md](README.md). This reference retains detailed command semantics, artifact contracts, compatibility notes and engineering constraints.
 
-Gordian is a deterministic, local-first architectural analysis core with independent semantic producers. Cargo observes Rust compilation units; pinned rust-analyzer HIR resolves Rust relationships. The pinned TypeScript Compiler API supplies ECMAScript observations. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
+Gordian is a deterministic, local-first architectural analysis core with independent semantic producers. Cargo observes Rust compilation units; pinned rust-analyzer HIR resolves Rust relationships. The pinned TypeScript Compiler API supplies ECMAScript observations; Python AST and pinned Jedi supply Python observations. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
 
 ## Install (native extraction: Linux x86-64 / WSL)
 
@@ -18,7 +18,7 @@ bash build.sh --validate
 bash test.sh
 ```
 
-`build.sh` restores executable permissions automatically, including the Cargo wrapper. For a manually extracted ZIP or an offline-only installation, run `chmod +x gordian frontends/rust/rustc_capture.py build.sh test.sh` from the Gordian directory. Alternatively invoke `python3 gordian` or `bash test.sh` directly. Build products live in `.build/`. Set `GORDIAN_BUILD_JOBS` to control build concurrency (default five). NetworkX 3.6.1 is the **only** third-party Python runtime dependency. It is loaded for partitioning and audit topology/verification. Ordinary snapshots and structural analysis verification/export require neither NetworkX nor the semantic engine. Audit verification/export requires NetworkX, but never Cargo, rustup or HIR. For analysis-only installations skip `build.sh`; run `python gordian ...` directly, including on filesystems that do not preserve executable bits. `bash test.sh --python-only` runs the portable suite after the analysis dependency is installed.
+`build.sh` restores executable permissions automatically, including the Cargo wrapper. For a manually extracted ZIP or an offline-only installation, run `chmod +x gordian frontends/rust/rustc_capture.py build.sh test.sh` from the Gordian directory. Alternatively invoke `python3 gordian` or `bash test.sh` directly. Build products live in `.build/`. Set `GORDIAN_BUILD_JOBS` to control build concurrency (default five). NetworkX 3.6.1 is the **only** third-party analytical-core dependency. Python extraction separately requires Jedi and Parso. It is loaded for partitioning and audit topology/verification. Ordinary snapshots and structural analysis verification/export require neither NetworkX nor the semantic engine. Audit verification/export requires NetworkX, but never Cargo, rustup or HIR. For analysis-only installations skip `build.sh`; run `python gordian ...` directly, including on filesystems that do not preserve executable bits. `bash test.sh --python-only` runs the portable suite after the analysis dependency is installed.
 
 For release validation, `bash build.sh --validate` checks formatting and strict Clippy on the extractor and on the five patched upstream packages: `base-db`, `hir`, `hir-def`, `ide` and `project-model`. Dependent upstream packages participate as dependencies. The release build uses the locked pinned workspace, compiles the extractor from the staged sources and installs the resulting executable. Run `bash test.sh` for the native semantic witnesses.
 
@@ -34,6 +34,18 @@ python frontends/ecmascript/extract.py ~/dev/bookling --output ~/maps/bookling-b
 ```
 
 The independent executable emits a verified observation bundle without a vault; integrated extraction invokes that same executable and derives the default vault. See [frontend usage and coverage](frontends/ecmascript/README.md). Neither the schema nor the analytical pipeline requires ECMAScript-specific logic.
+
+## Python extraction
+
+Requires a trusted Python 3.11+ interpreter, Jedi 0.20.0 and Parso 0.8.7. Install using `python -m pip install -r frontends/python/requirements.txt`. No Rust, Node.js or network access is needed after installation.
+
+```bash
+./gordian extract ~/dev/gordian --frontend python --output ~/maps/gordian-python
+python -I frontends/python/extract.py ~/dev/gordian --output ~/maps/gordian-python-bundle
+./gordian verify ~/maps/gordian-python-bundle
+```
+
+The independent producer uses the shared canonical serializer and verifier. AST supplies operations and lexical ownership; Jedi supplies static declarations. Runtime dispatch, packaging and reflection are incomplete; ambiguity is preserved. Additional dependency source directories can be supplied with `--dependency-path` to the independent executable. No project code or environment startup hooks are intended to execute. The trusted analysis installation is not sandboxed. See [Python frontend](frontends/python/README.md) for the exact configuration, trust boundary and limits.
 
 ## Historical comparison
 
