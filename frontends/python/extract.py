@@ -24,7 +24,7 @@ def launch():
     command = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--worker']
     for path in paths:
         command += ['--engine-path', path]
-    return subprocess.call(command + sys.argv[1:], cwd=HERE)
+    return subprocess.call(command + sys.argv[1:])
 
 
 def main():
@@ -218,7 +218,7 @@ class Observations:
                     span = src.name_span(name.line, name.column, name.name)
                 except (IndexError, ValueError):
                     pass
-        self.module(path)
+        self.module(path, name.module_name)
         ident = self.entity(path, name.type, name.name, name.full_name or name.name, span)
         self.definitions[key] = ident
         return ident
@@ -226,7 +226,7 @@ class Observations:
     def emit(self, path, owner, kind, facets, span, candidates=(), contract=False, indirect=False):
         source = self.file(path, True)
         targets = sorted(set(candidates))
-        target = targets[0] if len(targets)==1 else None
+        target = targets[0] if len(targets)==1 and not indirect else None
         resolution = ('indirect' if indirect or len(targets)>1 else
                       'unresolved' if target is None else 'contract' if contract else 'resolved')
         dest = self.entities[target]['source'] if target else None
@@ -327,7 +327,7 @@ class Operations(ast.NodeVisitor):
             types = {n.type for n in names}
             if types == {'class'}:
                 kind = 'constructor'
-            elif isinstance(node, ast.Attribute):
+            elif types == {'function'} and isinstance(node, ast.Attribute):
                 kind, contract = 'method_call', True
             elif types != {'function'}:
                 indirect = bool(names)
@@ -348,6 +348,12 @@ class Operations(ast.NodeVisitor):
             self.operation(node,kind,facets,contract)
             if isinstance(node,ast.Attribute):
                 self.visit(node.value)
+        elif isinstance(node, ast.Call) and kind == 'decorator':
+            self.expression(node.func,kind,facets,contract)
+            for argument in node.args:
+                self.visit(argument)
+            for keyword in node.keywords:
+                self.visit(keyword.value)
         elif isinstance(node, ast.Subscript):
             self.expression(node.value,kind,facets,contract)
             self.expression(node.slice,kind,facets,contract)
@@ -380,10 +386,8 @@ class Operations(ast.NodeVisitor):
             if isinstance(function,ast.Attribute):
                 self.visit(function.value)
             # Recognize the mechanism by its semantic definition, not its spelling.
-            if any(n.full_name in ('importlib.import_module','builtins.__import__') for n in names):
-                self.considered += 1
-                self.obs.emit(self.path,self.owner,'dynamic_import',['api'],self.source.span(node),
-                              indirect=True)
+            if len(names)==1 and names[0].full_name in ('importlib.import_module','builtins.__import__'):
+                self.dynamic_import(node)
         else:
             self.considered += 1
             self.obs.emit(self.path,self.owner,'call',['behaviour'],self.source.span(function),indirect=True)
@@ -393,9 +397,30 @@ class Operations(ast.NodeVisitor):
         for keyword in node.keywords:
             self.visit(keyword.value)
 
+    def dynamic_import(self,node):
+        self.considered += 1
+        targets = []
+        # A literal absolute module name is considered only after the caller
+        # was resolved to the standard import mechanism. Let Jedi resolve it.
+        if node.args and isinstance(node.args[0],ast.Constant):
+            value=node.args[0].value
+            if isinstance(value,str) and all(p.isidentifier() for p in value.split('.')):
+                try:
+                    code='import '+value
+                    script=self.obs.jedi.Script(code, project=self.obs.project,
+                                               environment=self.obs.environment)
+                    names=script.goto(1,len(code)-len(value.rsplit('.',1)[-1]),
+                                      follow_imports=True,prefer_stubs=True)
+                    targets=[self.obs.declaration(n) for n in names if n.type=='module']
+                except (ValueError, TypeError, KeyError, RecursionError, AttributeError) as exc:
+                    self.errors += 1
+                    self.obs.diagnostic(self.path,self.obs.module(self.path),None,exc)
+        self.obs.emit(self.path,self.owner,'dynamic_import',['api'],self.source.span(node),
+                      targets,indirect=not targets)
+
     def visit_Import(self,node):
         for alias in node.names:
-            kind = 're_export' if self.path.name=='__init__.py' or alias.asname==alias.name else 'import'
+            kind = 're_export' if self.path.name in ('__init__.py','__init__.pyi') or alias.asname==alias.name else 'import'
             line,column=self.location(alias)
             column += len(alias.name)-len(alias.name.rsplit('.',1)[-1])
             self.operation(alias,kind,['api'],position=(line,column))
