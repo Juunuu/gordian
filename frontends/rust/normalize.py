@@ -176,7 +176,7 @@ class RustSnapshot:
         # Only explicit module/item traversal establishes membership. Macro invocation sites
         # are provenance, not the physical definition of generated syntax.
         if span and context:
-            f=span.get('file') or span.get('included_file')
+            f=span.get('file') or span.get('attributed_file')
             if f and context not in self.files[f]['active_contexts']:
                 self.files[f]['active_contexts'].append(context)
 
@@ -211,10 +211,10 @@ class RustSnapshot:
             return dict(file=f,bytes=[a,b])
         require('expansion_bytes' in s and 'invocation' in s,'Unrecognized provenance record')
         a,b=s['expansion_bytes'];require(0<=a<=b,'Invalid expansion range')
-        return dict(expansion_bytes=[a,b],invocation=self.span(s['invocation']),
-                    rooted_mapping=self.span(s.get('rooted_mapping')),
-                    included_file=self.file(s['included_file']) if s.get('included_file') is not None else None,
-                    expansion_kind=s.get('expansion_kind'))
+        return dict(derived_bytes=[a,b],origin=self.span(s['invocation']),
+                    mapping=self.span(s.get('rooted_mapping')),
+                    attributed_file=self.file(s['included_file']) if s.get('included_file') is not None else None,
+                    derivation=s.get('expansion_kind'))
 
     def module(self,k):
         if k is None: return None
@@ -251,8 +251,14 @@ class RustSnapshot:
         if dest: self.files[dest]['referenced']=True
         if target and not dest: self.coverage['destination_without_source']+=1
         if not source_file: self.coverage['origin_without_source']+=1
+        extra=dict(extra or {})
+        references={}
+        for key,table in (('trait_contract','entities'),('defining_context','contexts'),('module','modules')):
+            if (value:=extra.pop(key,None)) is not None: references[key]=dict(table=table,id=value)
+        locations={}
+        if (value:=extra.pop('closure',None)) is not None: locations['closure']=value
         info=dict(kind=kind,facets=sorted(k for k,v in FACETS.items() if kind in v),context=context,owner=owner,target=target,site=site,target_site=target_site,
-                  from_file=source_file,to_file=dest,resolution=resolution,evidence=extra or {})
+                  from_file=source_file,to_file=dest,resolution=resolution,evidence=dict(metadata=extra,references=references,locations=locations))
         key=digest(info); self.relationships[key]=dict(id=key,**info)
 
     def convert(self):
@@ -277,7 +283,7 @@ class RustSnapshot:
                 self.coverage['reference_sites_considered']+=row['considered'];self.coverage['reference_sites_unresolved']+=row['unresolved']
                 self.diagnostics['semantic_diagnostics']+=row['other_diagnostics'];self.diagnostics['macro_errors']+=row['macro_errors']
                 m=self.module(row['context']);ctx=self.modules[m]['context'];site=self.span(row['source'])
-                self.file_coverage.append(dict(module=m,context=ctx,site=site,considered=row['considered'],unresolved=row['unresolved'],other_diagnostics=row['other_diagnostics'],macro_errors=row['macro_errors']));continue
+                self.file_coverage.append(dict(module=m,context=ctx,site=site,considered=row['considered'],unresolved=row['unresolved'],diagnostic_count=row['other_diagnostics']+row['macro_errors'],other_diagnostics=row['other_diagnostics'],macro_errors=row['macro_errors']));continue
             if kind=='body':
                 self.diagnostics['lowering_diagnostics']+=row['lowering_diagnostics'];self.diagnostics['inference_diagnostics']+=row['inference_diagnostics'];continue
             if kind.endswith('_diagnostic'):

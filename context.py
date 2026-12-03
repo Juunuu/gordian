@@ -151,7 +151,7 @@ def grouped(ev, rows, scope, discovery, discovery_kinds, entity_refs, ctx_refs, 
             site=r['site']; literal=ev.literal(site); kind=r['kind']; counts[kind]+=1
             if literal and literal['file'] in ev.paths:
                 first,last=ev.lines(literal); path='origin lines' if literal['file']==a else ev.path(literal['file'])
-                if site is not literal: path='mapped expansion '+path
+                if site is not literal: path='mapped observation '+path
                 locations[kind][path].add(str(first)+(f'–{last}' if first!=last else ''))
             else: locations[kind][ev.where(site)].add('')
         # Exact per-kind line lists remain associated with their kind and context.
@@ -197,7 +197,7 @@ def source_entries(ev, scope, rows, supporting=False):
             unavailable.add(site['file']);return
         i=site['file']; a,b=site['bytes']; data=ev.source(i)
         if not definition:
-            # Complete lines, no expansion guesses; at most one surrounding line each side.
+            # Complete lines, no derived-location guesses; at most one surrounding line each side.
             a=data.rfind(b'\n',0,a)+1; a=data.rfind(b'\n',0,max(0,a-1))+1
             end=data.find(b'\n',max(a,b-1)); end=data.find(b'\n',end+1) if end!=-1 else -1
             b=len(data) if end==-1 else end+1

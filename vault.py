@@ -123,7 +123,7 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
         f=files[i]; p=directory/notes[i]; p.parent.mkdir(parents=True,exist_ok=True)
         data=ev.source(i,cache=False) if f['available'] else b''
         if f['sha256'] is not None: require(hashlib.sha256(data).hexdigest()==f['sha256'],f'Captured source changed: {f["path"]}')
-        text=data.decode('utf-8',errors='replace')
+        text=data.decode(f['encoding'],errors='replace')
         node=graph['nodes'][i]; community=membership.get(i)
         role=classify(f,contexts)
         tags=['gordian/status/'+node['status'],*['gordian/role/'+r for r in role]]
@@ -141,7 +141,7 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
                          gordian_role_basis=[r+': '+', '.join(b) for r,b in role.items()],
                          gordian_selected_contexts=[ctx_refs[c] for c in chosen],tags=tags)
         lines += [f'# {md(f["path"])}','',f'**Projection status:** {node["status"]}; lens: {lens}',
-                  f'**Source role:** {md("; ".join(r+" ("+", ".join(b)+")" for r,b in role.items()))} (target membership is not entity ownership)',
+                  f'**Source role:** {md("; ".join(r+" ("+", ".join(b)+")" for r,b in role.items()))} (source role is not entity ownership)',
                   f'**Community:** {link("communities/"+community["tag"],community["label"]) if community else "not assigned"}',
                   f'**Source SHA-256:** `{f["sha256"] or "unavailable"}`','', '## Depends on','']
         edges=sorted(outgoing[i],key=lambda e:files[e['target']]['path'])

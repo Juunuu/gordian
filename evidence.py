@@ -84,10 +84,10 @@ class Evidence:
         return self.files[i]['path'].removeprefix('workspace/') if i is not None else '?'
 
     def literal(self, site):
-        """Return a captured literal span, never treat expansion offsets as source offsets."""
+        """Return a captured literal span, never treat derived offsets as source offsets."""
         if not site: return None
         if 'file' in site: return site if site['bytes'] is not None else None
-        return self.literal(site.get('rooted_mapping'))
+        return self.literal(site.get('mapping'))
 
     def lines(self, site):
         i = site['file']; a,b = site['bytes']
@@ -102,9 +102,9 @@ class Evidence:
     def where(self, site, *, compact=True):
         if not site: return 'no captured span'
         if 'file' not in site:
-            mapped=site.get('rooted_mapping')
-            return ('mapped expansion: '+self.where(mapped,compact=compact) if mapped else
-                    'expansion invocation: '+self.where(site.get('invocation'),compact=compact))
+            mapped=site.get('mapping')
+            return ('mapped observation: '+self.where(mapped,compact=compact) if mapped else
+                    'derived origin: '+self.where(site.get('origin'),compact=compact))
         i=site['file']; name=self.path(i) if compact else self.files[i]['path']
         if site['bytes'] is None: return name+' (file-level)'
         a,b=site['bytes']

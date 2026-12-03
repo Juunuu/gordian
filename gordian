@@ -284,7 +284,7 @@ def main():
     add_projection_options(q)
     q.add_argument('--evidence-lens',choices=tuple(LENSES),default='combined')
     q.add_argument('--evidence-context',action='append',help='Explicitly replace originating context selection; repeatable')
-    q.add_argument('--evidence-scope',choices=('workspace','internal','external','sysroot','other','all'),help='Explicit evidence category filter; all requests every category in detail')
+    q.add_argument('--evidence-scope',choices=('workspace','internal','external','runtime','other','all'),help='Explicit evidence category filter; all requests every category in detail')
     q.add_argument('--evidence-kind',action='append');q.add_argument('--evidence-id',action='append');q.add_argument('--related-file')
     q.add_argument('--detail',choices=('briefing','evidence','complete'),default='briefing')
     q.add_argument('--format',choices=('markdown','json'),default='markdown');q.add_argument('--max-bytes',type=int)

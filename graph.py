@@ -22,7 +22,8 @@ def selection(snapshot, lens='combined', contexts=None, kinds=None):
     allowed = None if kinds is None else frozenset(kinds)
     if kinds is not None:
         require(lens == 'combined', 'Explicit kinds require the combined lens')
-        require(all(isinstance(k,str) and k for k in allowed),'Invalid relationship kind')
+        known_kinds={r['kind'] for r in snapshot['relationships']}
+        require(allowed <= known_kinds,'Unknown relationship kind(s): '+', '.join(sorted(allowed-known_kinds)))
     # Keep the default inclusive of any unscoped evidence, as P0 was. Explicit
     # selections never admit an unknown or unscoped origin.
     params = dict(lens=lens, contexts=None if contexts is None else sorted(selected),

@@ -20,7 +20,7 @@ def write_json(path, data):
 def site_file(span):
     """File attributed to an observation; derived locations retain their origin."""
     if not span: return None
-    return span.get('file') or span.get('included_file') or site_file(span.get('invocation'))
+    return span.get('file') or span.get('attributed_file') or site_file(span.get('origin'))
 
 
 def verify_snapshot(s):
@@ -57,13 +57,15 @@ def verify_snapshot(s):
             a,b=bounds;size=files[site['file']]['bytes']
             require(type(a) is int and type(b) is int and 0<=a<=b and (size is None or b<=size),'Invalid snapshot span')
         else:
-            a,b=site['expansion_bytes']; require(type(a) is int and type(b) is int and 0<=a<=b,'Invalid expansion span')
-            span(site['invocation']);span(site['rooted_mapping']);link(site['included_file'],files,True)
+            a,b=site['derived_bytes']; require(type(a) is int and type(b) is int and 0<=a<=b,'Invalid derived span')
+            span(site['origin']);span(site['mapping']);link(site['attributed_file'],files,True)
     for c in contexts.values():
         require(c['producer'] in producers and isinstance(c['label'],str) and isinstance(c['anchor'],dict) and isinstance(c['configuration'],dict),'Invalid semantic context')
         for _,dep in c.get('deps',[]): link(dep,contexts)
     for f in files.values():
-        require(isinstance(f['language'],str) and isinstance(f['encoding'],str) and isinstance(f['roles'],dict) and f['scope'] in ('workspace','external','runtime','other'),'Invalid source descriptor')
+        require(isinstance(f['language'],str) and f['encoding']=='utf-8' and isinstance(f['roles'],dict) and f['scope'] in ('workspace','external','runtime','other'),'Invalid source descriptor')
+        require(f['workspace']==(f['scope']=='workspace'),'Source ownership differs from scope')
+        require(all(isinstance(k,str) and isinstance(v,list) and all(isinstance(x,str) for x in v) for k,v in f['roles'].items()),'Invalid source roles')
         require(all(p not in ('','.','..') for p in f['path'].split('/')),'Invalid logical source path')
         for c in f['active_contexts']:link(c,contexts)
         require(len(f['active_contexts'])==len(set(f['active_contexts'])), 'Duplicate active context')
@@ -76,6 +78,7 @@ def verify_snapshot(s):
     for m in modules.values(): link(m['context'],contexts);span(m['source'])
     for e in entities.values():
         link(e['module'],modules,True);link(e['context'],contexts,True);span(e['source'])
+        require(isinstance(e.get('qualified'),str) or e.get('qualified') is None,'Invalid qualified name')
         require(not e['module'] or e['context']==modules[e['module']]['context'],'Entity context mismatch')
     for r in relations.values():
         link(r['context'],contexts,True);link(r['owner'],entities,True);link(r['target'],entities,True)
@@ -83,8 +86,13 @@ def verify_snapshot(s):
         require(not r['owner'] or r['context']==entities[r['owner']]['context'], 'Relationship origin differs from owner context')
         require(isinstance(r['kind'],str) and bool(r['kind']) and isinstance(r['facets'],list) and len(set(r['facets']))==len(r['facets']) and set(r['facets'])<= {'behaviour','structure','api'},'Invalid relationship facets')
         span(r['site']);span(r['target_site'])
-        extra=r['evidence'];span(extra.get('closure'))
-        link(extra.get('trait_contract'),entities,True);link(extra.get('defining_context'),contexts,True);link(extra.get('module'),modules,True)
+        extra=r['evidence']
+        require(isinstance(extra,dict) and isinstance(extra.get('metadata',{}),dict),'Invalid evidence metadata')
+        tables={'files':files,'contexts':contexts,'modules':modules,'entities':entities}
+        for ref in extra.get('references',{}).values():
+            require(ref['table'] in tables,'Unknown evidence reference table')
+            link(ref['id'],tables[ref['table']])
+        for loc in extra.get('locations',{}).values(): span(loc)
         require(r['resolution'] in ('resolved','contract','indirect','unresolved'),'Unknown resolution category')
         source=site_file(r['site']) or (site_file(entities[r['owner']]['source']) if r['owner'] else None)
         dest=site_file(entities[r['target']]['source']) if r['target'] else site_file(r['target_site'])
