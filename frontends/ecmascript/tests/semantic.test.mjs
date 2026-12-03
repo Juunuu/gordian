@@ -137,3 +137,22 @@ test('project references preserve configured dependency contexts',t=>{
     assert.ok(file(s,'app/index.ts').active_contexts.includes(app.id));
     assert.ok(edge(s,'app/index.ts','lib/index.ts','import'));
 });
+
+
+test('Tauri candidates require package or global API binding, retain dynamic selectors',t=>{
+    const f=fixture(t,{
+        'package.json':'{"type":"module"}',
+        'node_modules/@tauri-apps/api/package.json':'{"name":"@tauri-apps/api","version":"2.0.0","exports":{"./core":{"types":"./core.d.ts"}}}',
+        'node_modules/@tauri-apps/api/core.d.ts':'export function invoke(command: string): Promise<unknown>;',
+        'src/main.js':"import {invoke as native} from '@tauri-apps/api/core';\n"+
+            "native('package');\nexport function storage(invoke=globalThis.__TAURI__?.core?.invoke){invoke('default');invoke(name);}\n"+
+            "globalThis.__TAURI__.core.invoke('global');\nfunction local(invoke){invoke('false');}\n"+
+            "function shadow(globalThis){globalThis.__TAURI__.core.invoke('shadow');}"
+    });
+    const {s}=f.capture('tauri');
+    const facts=s.relationships.map(r=>r.evidence.metadata?.boundary_candidate).filter(Boolean);
+    assert.deepEqual(facts.map(x=>x.selector??'dynamic').sort(),['default','dynamic','global','package']);
+    assert.ok(facts.every(x=>x.mechanism==='tauri.command'));
+    assert.equal(s.producers.ecmascript.compatibility.boundary_facts['tauri.command'],1);
+    assert.equal(s.boundary_resolution,undefined);
+});

@@ -162,13 +162,18 @@ def grouped(ev, rows, scope, discovery, discovery_kinds, entity_refs, ctx_refs, 
         occurrence_groups=[dict(kinds={k:counts[k] for k in kinds},locations=loc) for loc,kinds in sorted(locs.items())]
         destination_sites={ev.where(ev.entities[target]['source'] or r['target_site']) if target else ev.where(r['target_site']) for r in rs}
         roles=sorted(ev.files[a].get('context_roles',{}).get(ctx,{})) if a in ev.files else []
+        boundary=sorted({(r['evidence']['metadata']['boundary_resolver'],name,ev.where(site))
+                         for r in rs if r['evidence'].get('metadata',{}).get('boundary_resolver')
+                         for name,site in r['evidence'].get('locations',{}).items()})
         yield dict(type='evidence',_pair=(a,b) if eligible else None,direction=d,
                    origin_path=ev.path(a),target_path=ev.path(b),origin_owner=ev.entities[owner]['name'] if owner else None,
                    origin_ref=entity_refs[owner] if owner else None,target_name=ev.entities[target]['name'] if target else None,
                    target_ref=entity_refs[target] if target else None,category=category(rs[0],ev.files),
                    context=ctx_refs.get(ctx,'unscoped'),target_context=ctx_refs.get(ev.entities[target]['context'],'unscoped') if target else None,resolution=res,outside_discovery_selection=outside,
                    graph_eligible=eligible,origin_roles=roles,destination_locations=sorted(destination_sites),
-                   occurrence_groups=occurrence_groups,example_id=relationship_refs[rs[0]['id']],records=len(rs)),len(rs)
+                   occurrence_groups=occurrence_groups,example_id=relationship_refs[rs[0]['id']],records=len(rs),
+                   **({'boundary_locations':[dict(mechanism=k,role=n,location=v) for k,n,v in boundary[:8]],
+                       'boundary_locations_omitted':max(0,len(boundary)-8)} if boundary else {})),len(rs)
 
 
 def source_entry(ev, i, start, end, policy):
@@ -276,6 +281,8 @@ def entry_md(e, primary=None, aliases=None, meta=None):
         flags=[e['context'],e['resolution'] if e['resolution']!='resolved' else '', 'extra' if e['outside_discovery_selection'] else '',e['category'] if not e['graph_eligible'] else '']
         if e['target_context'] and e['target_context']!=e['context']: flags.append('target ctx '+e['target_context'])
         flags.extend(r for r in e['origin_roles'] if r in ('integration-test','test-support'))
+        flags.extend(x['role']+' '+x['location'] for x in e.get('boundary_locations',()))
+        if e.get('boundary_locations_omitted'):flags.append(str(e['boundary_locations_omitted'])+' additional boundary locations')
         return '- '+safe(f"{e['direction']}: {origin} → {target}; {loc}"+(' → '+dest if dest else '')+'; '+', '.join(x for x in flags if x)+'; #'+e['example_id'])+'\n'
     if t=='dependency':
         n=e['records']; extra=e['outside_discovery']; loc=p(relative_location(e['first_location'],e['origin']))

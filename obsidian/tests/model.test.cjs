@@ -250,3 +250,23 @@ test('language-neutral observation loads without modules or Rust context fields'
     assert.equal(o.files.get(p.source).language,'view');
     s.close();
 });
+
+
+test('integration display cut preserves pair identity and counts', async () => {
+    const { s, o } = await open('current'), f = structuredClone(o.facts);
+    const p=f.pairs[0], mechanism=p.kinds[0];
+    p.boundaries=[mechanism];
+    f.boundary_resolution={ [mechanism]: {version:1,producers:Object.keys(f.producers).sort(),
+        coverage:{considered:1,contract:1,indirect:0,unresolved:0}} };
+    validateOverview(f,o.descriptor);
+    const st=state(f); st.allFiles=true; st.integrationOnly=true;
+    const a=buildCut(f,st);
+    conserved(a,f.pairs.length);
+    assert.equal(a.edges.length,1);
+    assert.equal(a.edges[0].boundary,true);
+    assert.equal(a.edges[0].evidence,p.count);
+    assert.equal(a.edges[0].pairs[0].pair,p);
+    p.boundaries=['unsupported'];
+    assert.throws(()=>validateOverview(f,o.descriptor),/boundary evidence/);
+    s.close();
+});

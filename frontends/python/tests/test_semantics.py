@@ -42,6 +42,27 @@ class Witnesses(unittest.TestCase):
                 and paths.get(r['to_file'])=='workspace/'+dest
                 and r['resolution'] in resolutions]
 
+    def test_process_candidates(self):
+        self.put('launch.py',"""from pathlib import Path
+import subprocess
+import sys
+HERE = Path(__file__).resolve().parent
+subprocess.run(['node', str(HERE / 'worker.mjs')])
+subprocess.run([sys.executable, './worker.py'], cwd=HERE)
+subprocess.run(['node', 'ambient.mjs'])
+subprocess.run(['node', str(HERE / 'worker.mjs')], shell=True)
+def fake(subprocess):
+    subprocess.run(['node', 'not_a_standard_api.mjs'])
+""")
+        self.put('worker.py','pass\n')
+        s,_ = self.capture()
+        facts=[r['evidence']['metadata']['boundary_candidate'] for r in s['relationships']
+               if 'boundary_candidate' in r['evidence'].get('metadata',{})]
+        self.assertEqual(sorted(f['selector'] or '' for f in facts),
+                         ['','','workspace/worker.mjs','workspace/worker.py'])
+        self.assertEqual(s['producers']['python']['compatibility']['boundary_facts']['process.script'],1)
+        self.assertNotIn('boundary_resolution',s)
+
     def test_semantic_relationships(self):
         self.put('pyproject.toml','[project]\nname="witness"\nversion="0.1"\n')
         self.put('src/pkg/__init__.py','from .api import f as f, C as C\n')

@@ -8,6 +8,8 @@ It is built for developers working on complex systems and for coding agents that
 
 Gordian runs locally. No LLM, API key, hosted service, database or Obsidian plugin is required.
 
+Mixed captures also resolve supported static integration contracts (P10): Tauri JavaScript-to-Rust command registrations and Python subprocess invocations of explicitly identified repository scripts. These appear in the same dependency graph, including evidence, historical comparisons and Observatory integration filtering. This is deliberately not runtime tracing; see [CONTRACT.md](CONTRACT.md) for supported forms and limitations.
+
 > **Status:** Pre-release. The Rust frontend currently supports Linux x86-64, including WSL2. The ECMAScript frontend uses Node.js 22+ and the pinned TypeScript compiler without executing inspected projects. The Python frontend uses AST and pinned Jedi with a controlled static execution boundary. Other semantic producers can provide valid bundles. The CLI and artifact formats are still evolving.
 
 ## What can Gordian tell you?
