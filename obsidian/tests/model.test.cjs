@@ -195,6 +195,24 @@ test('explicit expansion and collapse take precedence over semantic zoom', () =>
     st.manual.set('a', false); assert.equal(isExpanded(st, 'a'), false);
     st.manual.set('b', true); assert.equal(isExpanded(st, 'b'), true);
 });
+test('semantic disclosure opens compact or broad groups before oversized cores, and reverses with hysteresis', () => {
+    const { semanticCut, communityCap, coreRadiusPx, sameCut } = require(path.join(process.env.COMPILED, 'semantic-zoom.js'));
+    const screen = (key, parent, core, extent = 0, onScreen = true) => ({key,parent,core,extent,onScreen});
+    const manual = new Map(), empty = new Set(), h = 800;
+    assert.deepEqual(semanticCut([screen('a',null,8)],empty,manual,h),empty);
+    const opened = semanticCut([screen('a',null,32), screen('child','a',32), screen('far',null,100,100,false)],empty,manual,h);
+    assert.deepEqual(opened,new Set(['a','child']));
+    assert.deepEqual(semanticCut([screen('a',null,22),screen('child','a',22)],opened,manual,h),opened);
+    assert.deepEqual(semanticCut([screen('a',null,10),screen('child','a',100)],opened,manual,h),empty);
+    assert.deepEqual(semanticCut([screen('a',null,7,84)],empty,manual,h),new Set(['a']));
+    assert.deepEqual(semanticCut([screen('a',null,40,0,false),screen('child','a',40,0,false)],opened,manual,h),opened);
+    assert.deepEqual(semanticCut([screen('a',null,100),screen('child','a',100)],opened,new Map([['a',false]]),h),empty);
+    assert.deepEqual(semanticCut([screen('a',null,1),screen('child','a',100)],empty,new Map([['a',true]]),h),new Set(['child']));
+    assert.equal(coreRadiusPx(20,100,true,false,h),communityCap(h));
+    assert.equal(coreRadiusPx(2,100,false,false,h),200);
+    assert.ok(sameCut(opened,new Set(['child','a'])));
+    assert.ok(!sameCut(opened,new Set(['a'])));
+});
 test('source totals distinguish missing, partial and zero', () => {
     assert.deepEqual(M.sourceLines([{lines: null}]), {lines: null, unavailable: 1});
     assert.deepEqual(M.sourceLines([{lines: 0}]), {lines: 0, unavailable: 0});

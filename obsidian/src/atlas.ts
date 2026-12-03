@@ -98,7 +98,7 @@ export function buildCut(o: Overview, state: CutState, side: Side = 'after', mem
         const members = g.members.filter(i => visible.has(i));
         if (!members.length) return;
         const key = groupKey(l, g.id);
-        if (g.members.length === 1) { members.forEach(i => leaf(i, colour)); return; }
+        if (members.length === 1) { members.forEach(i => leaf(i, colour)); return; }
         if (!open(key)) {
             for (const i of members) { invariant(!representatives.has(i), 'Duplicate visible representative'); representatives.set(i, key); }
             nodes.push({ key, id: g.id, level: l, label: g.label, members, kind: 'community', colour, size: communitySize(members.length), side, ghost: false, halo: false, status: null, relevant: relevant(members) });

@@ -3,7 +3,12 @@
 const PX = /* glsl */`
 uniform vec2 uViewport; // device pixels
 uniform float uRatio;   // device pixels per CSS pixel
+uniform float uCommunityCap; // CSS pixels
 float pxPerUnit(vec4 clip) { return projectionMatrix[1][1] * .5 * uViewport.y / clip.w; }
+float coreWorld(float size, float ppu, float minPx, float community) {
+  float r = max(size, minPx * uRatio / ppu);
+  return community > .5 ? min(r, uCommunityCap * uRatio / ppu) : r;
+}
 `;
 export const nodeVertex = /* glsl */`
 ${PX}
@@ -22,8 +27,8 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(iPos, 1.);
   vec4 clip = projectionMatrix * mv;
   float ppu = pxPerUnit(clip);
-  float minPx = uMinPx * uRatio * (iKind == 1. ? 1.9 : iKind == 3. ? .75 : 1.) * (iState >= 3. ? 1.25 : 1.);
-  float core = max(iSize * (iState >= 3. ? 1.12 : 1.), minPx / ppu);
+  float minPx = uMinPx * (iKind == 1. ? 1.9 : iKind == 3. ? .75 : 1.);
+  float core = coreWorld(iSize, ppu, minPx, iKind == 1. ? 1. : 0.);
   float extent = core * uGlowExtent;
   mv.xy += corner * extent;
   gl_Position = projectionMatrix * mv;
@@ -61,6 +66,8 @@ void main() {
   gl_FragColor = vec4(color * a, min(alpha, 1.) * a); // premultiplied
 }`;
 export const nebulaVertex = /* glsl */`
+${PX}
+attribute float iCollapsed;
 attribute vec3 iPos;
 attribute vec3 iColor;
 attribute float iSize;
@@ -69,7 +76,9 @@ varying vec2 vUv; varying vec3 vColor; varying float vAlpha;
 void main() {
   vec2 corner = position.xy;
   vec4 mv = modelViewMatrix * vec4(iPos, 1.);
-  mv.xy += corner * iSize;
+  float ppu = pxPerUnit(projectionMatrix * mv);
+  float extent = iCollapsed > .5 ? min(iSize, 2.6 * uCommunityCap * uRatio / ppu) : iSize;
+  mv.xy += corner * extent;
   gl_Position = projectionMatrix * mv;
   vUv = corner; vColor = iColor; vAlpha = iAlpha;
 }`;
@@ -87,7 +96,7 @@ void main() {
 }`;
 const BEZIER = /* glsl */`
 ${PX}
-attribute vec3 iA; attribute vec3 iB; attribute float iCurve; attribute vec2 iCut; attribute vec2 iMin;
+attribute vec3 iA; attribute vec3 iB; attribute float iCurve; attribute vec2 iCut; attribute vec2 iMin; attribute vec2 iCommunity;
 vec3 bez(vec3 a, vec3 c, vec3 b, float t) { float u = 1. - t; return u * u * a + 2. * u * t * c + t * t * b; }
 vec3 tangent(vec3 a, vec3 c, vec3 b, float t) { return 2. * (1. - t) * (c - a) + 2. * t * (b - c); }
 // Screen-space unit direction of the curve at P.
@@ -107,7 +116,7 @@ void curve(out vec3 A, out vec3 B, out vec3 C, out float len) {
 // Ends stop just outside each endpoint's rendered core (world size or minimum pixels).
 void trim(vec3 A, vec3 B, float len, out float t0, out float t1) {
   float pa = pxPerUnit(projectionMatrix * vec4(A, 1.)), pb = pxPerUnit(projectionMatrix * vec4(B, 1.));
-  float ca = max(iCut.x, iMin.x * uRatio / pa) * 1.2 + 2. * uRatio / pa, cb = max(iCut.y, iMin.y * uRatio / pb) * 1.2 + 3. * uRatio / pb;
+  float ca = coreWorld(iCut.x, pa, iMin.x, iCommunity.x) * 1.2 + 2. * uRatio / pa, cb = coreWorld(iCut.y, pb, iMin.y, iCommunity.y) * 1.2 + 3. * uRatio / pb;
   t0 = clamp(ca / max(len, 1e-3), 0., .45); t1 = 1. - clamp(cb / max(len, 1e-3), 0., .45);
 }
 vec2 toScreen(vec4 c) { return c.xy / c.w * uViewport * .5; }

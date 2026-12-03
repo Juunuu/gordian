@@ -1,10 +1,11 @@
 import { ItemView, WorkspaceLeaf, TFile, Notice } from 'obsidian';
 import { ArtifactStore, Observation, Comparison, Side, Reader, pairKey, invariant } from './artifacts';
-import { Atlas, Mode, CutState, buildCut, buildDelta, groupKey, palette, NEUTRAL, Vec, isExpanded, languageColour, languageName } from './atlas';
+import { Atlas, Mode, CutState, buildCut, buildDelta, groupKey, palette, NEUTRAL, Vec, isExpanded, languageColour, languageName, roleVisible } from './atlas';
 import { LayoutJob, layoutInput } from './layout';
 import { Physics, Positions } from './physics';
 import { Scene, Pick, Settings } from './scene';
 import type { CameraState } from './navigation';
+import { semanticCut, sameCut } from './semantic-zoom';
 import { Dashboard, Host, Pin, Target } from './dashboard';
 import { Sidebar, targetKey } from './sidebar';
 import { Investigation, handoff, comparisonHandoff } from './handoff';
@@ -59,7 +60,7 @@ export class ObservatoryView extends ItemView implements Host {
     private returnCamera: CameraState | null = null;
     private prefs: Prefs = { ...DEFAULT_PREFS };
     private media: MediaQueryList | null = null;
-    private semanticTimer = 0;
+    private zoomCandidates: { key: string; parent: string | null; members: string[] }[] = [];
     private drag: { side: Side; files: number[]; start: Vec[] } | null = null;
     constructor(leaf: WorkspaceLeaf) { super(leaf); }
     getViewType() { return VIEW; }
@@ -137,7 +138,7 @@ export class ObservatoryView extends ItemView implements Host {
         el(b, 'h4', undefined, 'Scope');
         check(b, 'Files outside the analysed build', this.state.includeInactive, v => { this.save(); this.state.includeInactive = v; this.render(); }, 'Captured but not compiled in any analysed target');
         check(b, 'Show every file', this.state.allFiles, v => { this.save(); this.state.allFiles = v; this.render(); }, 'Expand all communities');
-        check(b, 'Expand communities as you zoom', this.prefs.semantic, v => { this.prefs.semantic = v; this.savePrefs(); if (!v && this.state.auto.size) { this.state.auto.clear(); this.render(); } else this.semantic(); });
+        check(b, 'Expand communities as you zoom', this.prefs.semantic, v => { this.prefs.semantic = v; this.savePrefs(); if (!v && this.state.auto.size) { this.state.auto.clear(); this.render(); } else this.scene?.invalidateSemantic(); });
         el(b, 'p', 'gd-note', 'Hidden files do not imply absent dependencies.');
     }
     private appearanceMenu(b: HTMLElement) {
@@ -207,7 +208,7 @@ export class ObservatoryView extends ItemView implements Host {
             this.mode = 'after'; this.pin = null; this.target = null; this.back = []; this.forward = []; this.returnCamera = null;
             this.state = { level: a.facts.level, manual: new Map(), auto: new Set(), roles: new Set(allRoles(this.obs)), languages: new Set(allLanguages(this.obs)), includeInactive: true, scope: null, boundaryOnly: false, size: this.prefs.size, allFiles: false };
             this.colours = { after: palette(a.facts, a.facts.level), ...b ? { before: palette(b.facts, b.facts.level) } : {} };
-            this.scene = new Scene(this.stage, this.settings(), { frame: this.frameHook, click: this.clicked, dblclick: this.doubleClicked, hover: this.hovered, drag: this.dragged, camera: this.cameraMoved, failure: s => this.message(s) });
+            this.scene = new Scene(this.stage, this.settings(), { frame: this.frameHook, click: this.clicked, dblclick: this.doubleClicked, hover: this.hovered, drag: this.dragged, camera: this.cameraMoved, semantic: this.semantic, failure: s => this.message(s) });
             this.stage.insertBefore(this.scene.canvas, this.stage.firstChild);
             this.loading.hidden = true;
             this.root.classList.remove('gd-is-loading');
@@ -252,6 +253,15 @@ export class ObservatoryView extends ItemView implements Host {
         if (!o || !scene) return;
         const state = { ...this.state, scope: this.scopeFor(o.side) };
         const level = this.level(o.side);
+        const visible = new Set(o.facts.files.filter(f => roleVisible(f, state)).map(f => f.id));
+        this.zoomCandidates = [];
+        // Top-down order; all levels use exactly the atlas's visible members.
+        for (let l = level; l >= 0; l--) for (const g of o.facts.levels[l]) {
+            const members = g.members.filter(i => visible.has(i));
+            if (members.length < 2) continue;
+            const parent = l < level ? o.owners[l + 1].get(members[0])! : null;
+            this.zoomCandidates.push({ key: groupKey(l, g.id), parent: parent ? groupKey(l + 1, parent.id) : null, members });
+        }
         if (this.paletteLevel[o.side] !== level) { this.colours[o.side] = palette(o.facts, level); this.paletteLevel[o.side] = level; }
         const atlas = this.mode === 'delta' ? buildDelta(this.obs.before!.facts, this.obs.after!.facts, this.comparisons[0], state, this.scopeFor('before'), this.scopeFor('after')) : buildCut(o.facts, state, o.side, o.owners);
         const seams = { before: this.exactSeam('before'), after: this.exactSeam('after') };
@@ -464,27 +474,17 @@ export class ObservatoryView extends ItemView implements Host {
     };
 
     // ── Semantic zoom ──────────────────────────────────────────────────────
-    private cameraMoved = () => {
-        this.card.hidden = true;
-        if (this.closed) return;
-        if (this.semanticTimer) window.clearTimeout(this.semanticTimer);
-        this.semanticTimer = window.setTimeout(() => { this.semanticTimer = 0; this.semantic(); }, 220);
-    };
-    /** Communities open when they fill a meaningful part of the view and close
-     * again when they recede. Explicit collapse suppresses re-opening until then. */
-    private semantic() {
+    private cameraMoved = () => { this.card.hidden = true; };
+    /** Called by the scene after camera update, before drawing. No timer and
+     * no cut rebuild unless a reachable expansion decision actually changes. */
+    private semantic = () => {
         const scene = this.scene;
-        if (!scene || !this.prefs.semantic || this.mode === 'delta' || this.state.allFiles || this.closed) return;
-        const side = this.side(), o = this.obs[side];
-        if (!o) return;
-        const threshold = Math.max(48, Math.min(105, scene.canvas.clientHeight * .12));
-        const candidates = o.facts.levels.slice(0, this.level(side) + 1).flatMap((groups, level) => groups.filter(g => g.members.length > 1).map(g => ({ key: groupKey(level, g.id), members: g.members })));
-        const next = new Set<string>();
-        for (const c of scene.communityScreens(side, candidates)) {
-            if (!this.state.manual.has(c.key) && c.onScreen && c.px >= threshold * (this.state.auto.has(c.key) ? .55 : 1)) next.add(c.key);
-        }
-        if (next.size !== this.state.auto.size || [...next].some(k => !this.state.auto.has(k))) { this.state.auto = next; this.render(); }
-    }
+        if (!scene || !this.prefs.semantic || this.mode === 'delta' || this.state.allFiles || this.closed || this.drag) return;
+        const screens = scene.communityScreens(this.side(), this.zoomCandidates);
+        const next = semanticCut(screens, this.state.auto, this.state.manual,
+                                 Math.min(scene.canvas.clientWidth, scene.canvas.clientHeight));
+        if (!sameCut(next, this.state.auto)) { this.state.auto = next; this.render(); }
+    };
 
     // ── State changes ──────────────────────────────────────────────────────
     expanded(side: Side, level: number, id: string) { const k = groupKey(level, id); return side === this.side() && isExpanded(this.state, k); }
@@ -543,7 +543,6 @@ export class ObservatoryView extends ItemView implements Host {
         const from = forward ? this.forward : this.back, to = forward ? this.back : this.forward, e = from.pop(), now = this.snapshot();
         if (!e || !now) return;
         to.push(now);
-        if (this.semanticTimer) { window.clearTimeout(this.semanticTimer); this.semanticTimer = 0; }
         this.mode = e.mode; this.state = copyState(e.state); this.pin = e.pin; this.target = e.target; this.returnCamera = e.returnCamera;
         this.render();
         this.scene?.navigation.restore(e.camera);
@@ -584,7 +583,6 @@ export class ObservatoryView extends ItemView implements Host {
     async onClose() {
         this.closed = true; this.epoch++;
         this.job.stop();
-        if (this.semanticTimer) window.clearTimeout(this.semanticTimer);
         this.dashboard?.clear(); this.store?.close(); this.store = null;
         this.scene?.dispose(); this.scene = null;
         this.chromeState = null; this.legendKey = ''; this.paletteLevel = {}; this.hoverIdentity = null;
