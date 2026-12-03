@@ -2,7 +2,7 @@
 
 For installation and a guided introduction, see [README.md](README.md). This reference retains detailed command semantics, artifact contracts, compatibility notes and engineering constraints.
 
-Gordian is a deterministic, local-first architectural analysis tool for Rust workspaces. Cargo observes the actual compilation units; pinned rust-analyzer HIR resolves static relationships. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
+Gordian is a deterministic, local-first architectural analysis core with independent semantic producers. Cargo observes the actual compilation units; pinned rust-analyzer HIR resolves static relationships. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
 
 ## Install (native extraction: Linux x86-64 / WSL)
 
@@ -18,13 +18,13 @@ bash build.sh --validate
 bash test.sh
 ```
 
-`build.sh` restores executable permissions automatically, including the Cargo wrapper. For a manually extracted ZIP or an offline-only installation, run `chmod +x gordian rustc_capture.py build.sh test.sh` from the Gordian directory. Alternatively invoke `python3 gordian` or `bash test.sh` directly. Build products live in `.build/`. Set `GORDIAN_BUILD_JOBS` to control build concurrency (default five). NetworkX 3.6.1 is the **only** third-party Python runtime dependency. It is loaded for partitioning and audit topology/verification. Ordinary snapshots and structural analysis verification/export require neither NetworkX nor the semantic engine. Audit verification/export requires NetworkX, but never Cargo, rustup or HIR. For analysis-only installations skip `build.sh`; run `python gordian ...` directly, including on filesystems that do not preserve executable bits. `bash test.sh --python-only` runs the portable suite after the analysis dependency is installed.
+`build.sh` restores executable permissions automatically, including the Cargo wrapper. For a manually extracted ZIP or an offline-only installation, run `chmod +x gordian frontends/rust/rustc_capture.py build.sh test.sh` from the Gordian directory. Alternatively invoke `python3 gordian` or `bash test.sh` directly. Build products live in `.build/`. Set `GORDIAN_BUILD_JOBS` to control build concurrency (default five). NetworkX 3.6.1 is the **only** third-party Python runtime dependency. It is loaded for partitioning and audit topology/verification. Ordinary snapshots and structural analysis verification/export require neither NetworkX nor the semantic engine. Audit verification/export requires NetworkX, but never Cargo, rustup or HIR. For analysis-only installations skip `build.sh`; run `python gordian ...` directly, including on filesystems that do not preserve executable bits. `bash test.sh --python-only` runs the portable suite after the analysis dependency is installed.
 
 For release validation, `bash build.sh --validate` checks formatting and strict Clippy on the extractor and on the five patched upstream packages: `base-db`, `hir`, `hir-def`, `ide` and `project-model`. Dependent upstream packages participate as dependencies. The release build uses the locked pinned workspace, compiles the extractor from the staged sources and installs the resulting executable. Run `bash test.sh` for the native semantic witnesses.
 
 ## Historical comparison
 
-Compare two independently verified schema-2 snapshot bundles without reading the live checkout or invoking Cargo. Ordinary comparisons do not require NetworkX. Use equivalent extraction settings where practical, retain the original bundles, and keep each capture outside the source tree.
+Compare two independently verified schema-3 snapshot bundles without reading the live checkout or invoking Cargo. Ordinary comparisons do not require NetworkX. Use equivalent extraction settings where practical, retain the original bundles, and keep each capture outside the source tree.
 
 ```bash
 ./gordian compare ~/maps/bawi-before ~/maps/bawi-after --lens behaviour
@@ -68,7 +68,7 @@ To bind inputs, check both snapshot fingerprints and the corresponding side of `
 
 Retained pairs reference directed endpoints in each recorded projection. Changed pairs also carry originating evidence IDs. Their canonical records and source remain in the corresponding bundle. Analysis describes membership and quotient, audit describes seam and island membership, and the comparison's correspondence maps join historical observations without changing any canonical IDs. A consumer can read compact projections and derived measurements and request deeper evidence through the existing CLI. Complete artifacts still retain file and entity inventories, and Gordian's CLI comparison loads both canonical bundles.
 
-Snapshot and ordinary graph schema 2 and analysis and audit schema 3 remain unchanged. Earlier bundles can be reused directly. Regenerate historical artifacts to include the latest qualifiers and bindings. See `VALIDATION.md` for results and limits.
+Snapshot schema 3 replaces schema 2; recapture old maps. Graph and analysis algorithms remain unchanged, but derived artifacts must be regenerated from the new snapshot fingerprint. See `VALIDATION.md` for results and limits.
 
 
 ## Workflow
@@ -102,6 +102,8 @@ Extraction defaults to workspace libraries and binaries. Select packages with re
 Replace `FULL_CONTEXT_ID` with an actual ID. All post-extraction operations read only the saved bundle and derived input artifacts, never the original workspace or the semantic engine.
 
 ## Lenses and file eligibility
+
+Lenses filter producer-supplied architectural facets. The table below describes the Rust frontend's current classifications, not a centrally maintained native-kind vocabulary. Other producers can supply new native kinds without modifying the core.
 
 Lenses are predefined filters, not separate graph builders. Each individual resolved or contract relationship is filtered by its **originating** context and kind before file-pair aggregation. Destination membership is not an origin-context condition. Both endpoints must be workspace files (including workspace-owned generated files); self-file relationships, source-less endpoints, nonworkspace destinations and indirect/unresolved relationships remain in the snapshot but are excluded from this file graph.
 
@@ -166,7 +168,7 @@ The audit artifact binds the snapshot fingerprint, full analysis identity, parti
 
 ## Engineering context
 
-Ordinary file and symbol queries require only a verified schema-2 bundle. They do not run community detection, import NetworkX, read the live repository, or reproduce source by default. `--analysis` / `--audit` optionally enrich context with validated architectural membership. The originating discovery lens and context selection are preserved; evidence defaults to Combined with the same originating context filter. Evidence records can include same-file, external, unresolved and source-less observations excluded from the workspace graph. The output distinguishes records outside the discovery kind/context selection from records that do not form a discovery graph edge. Explicit `--evidence-context FULL_ID` replaces the originating filter; `--evidence-lens` and repeatable `--evidence-kind` select actual records, not intersections of aggregated edge metadata.
+Ordinary file and symbol queries require only a verified schema-3 bundle. They do not run community detection, import NetworkX, read the live repository, or reproduce source by default. `--analysis` / `--audit` optionally enrich context with validated architectural membership. The originating discovery lens and context selection are preserved; evidence defaults to Combined with the same originating context filter. Evidence records can include same-file, external, unresolved and source-less observations excluded from the workspace graph. The output distinguishes records outside the discovery kind/context selection from records that do not form a discovery graph edge. Explicit `--evidence-context FULL_ID` replaces the originating filter; `--evidence-lens` and repeatable `--evidence-kind` select actual records, not intersections of aggregated edge metadata.
 
 ```bash
 # Compact context (2 KiB Markdown file/symbol default, no source)
@@ -176,8 +178,8 @@ Ordinary file and symbol queries require only a verified schema-2 bundle. They d
 # Detailed evidence (4 KiB Markdown default); narrow by file/kind/category if needed
 ./gordian context ~/maps/bawi --file crates/bawi-transfer/src/payload.rs --detail evidence --max-bytes 4096
 ./gordian context ~/maps/bawi --file crates/bawi-transfer/src/payload.rs --evidence-kind reference --format json
-# Explicitly request sysroot mechanics or every matching category
-./gordian context ~/maps/bawi --file crates/bawi/src/traffic/path/pacing.rs --detail evidence --evidence-scope sysroot
+# Explicitly request runtime mechanics or every matching category
+./gordian context ~/maps/bawi --file crates/bawi/src/traffic/path/pacing.rs --detail evidence --evidence-scope runtime
 ./gordian context ~/maps/bawi --file crates/bawi/src/traffic/path/pacing.rs --detail evidence --evidence-scope all
 # A selected file set
 ./gordian context ~/maps/bawi --file FILE_A --file FILE_B
@@ -191,23 +193,15 @@ Ordinary file and symbol queries require only a verified schema-2 bundle. They d
 ./gordian context ~/maps/bawi --file crates/bawi-transfer/src/payload.rs --detail complete --output payload-evidence.json
 ```
 
-Files resolve by exact logical path, workspace-relative path, canonical ID or an unambiguous path suffix. Symbols resolve by name, captured module-qualified name, full identity or unambiguous ID prefix (minimum 12 hex characters); multiple semantic entities may have the same name even in one file because compilation contexts differ. Use repeatable `--file` for sets, optionally constrained by `--symbol`. `--related-file`, `--evidence-kind` and `--evidence-id` filter matching evidence statelessly. `contexts` lists full context IDs. The detailed output groups same-origin-context, exact-entity-endpoint, resolution and projection-selection evidence by kind and observed locations; grouped line numbers are not unique semantic records. Each group carries an example canonical ID prefix; complete retrieval reproduces all matching canonical records including their full provenance. File and architectural briefings prioritise primary membership, original discovery pairs and additional Combined workspace pairs, alternating boundary directions before internal pairs within each tier. Detailed evidence retains exact context/resolution/endpoint groups and alternates file pairs before adding depth. Ordinary queries summarise internal, external, sysroot and other non-graph records; explicit `--evidence-scope workspace|internal|external|sysroot|other` filters the matching records, and `--evidence-scope all` requests all categories in detail. Exact symbols and explicit evidence filters retain directly selected records across categories. Complete retrieval defaults to all categories and respects explicit filters. `policy_deferred_records` distinguishes non-workspace detail deferred by default policy from budget omissions. `presented_records` is the union of distinct records represented by accepted aggregates and detailed groups; `aggregated_records` counts aggregate-only records, `detailed_records` counts occurrence-level records (grouped line locations can repeat), and `omitted_records` counts neither. Pair and member counters describe explicit inventory coverage; `omitted_by_type` identifies omitted entry categories. Category totals in headers are inventory, not occurrence evidence. Markdown uses compact path aliases defined in its header and example evidence IDs; JSON retains full provenance and structured endpoint fields. Symbol queries select only relationships with that exact owner or target; unknown ownership is never filled in by the containing file. Seams retrieve between the original two communities (including new Combined endpoints); their discovery membership and labels are not reinterpreted.
+Files resolve by exact logical path, workspace-relative path, canonical ID or an unambiguous path suffix. Symbols resolve by name, producer-qualified name, full identity or unambiguous ID prefix (minimum 12 hex characters); multiple semantic entities may have the same name even in one file because compilation contexts differ. Use repeatable `--file` for sets, optionally constrained by `--symbol`. `--related-file`, `--evidence-kind` and `--evidence-id` filter matching evidence statelessly. `contexts` lists full context IDs. The detailed output groups same-origin-context, exact-entity-endpoint, resolution and projection-selection evidence by kind and observed locations; grouped line numbers are not unique semantic records. Each group carries an example canonical ID prefix; complete retrieval reproduces all matching canonical records including their full provenance. File and architectural briefings prioritise primary membership, original discovery pairs and additional Combined workspace pairs, alternating boundary directions before internal pairs within each tier. Detailed evidence retains exact context/resolution/endpoint groups and alternates file pairs before adding depth. Ordinary queries summarise internal, external, sysroot and other non-graph records; explicit `--evidence-scope workspace|internal|external|sysroot|other` filters the matching records, and `--evidence-scope all` requests all categories in detail. Exact symbols and explicit evidence filters retain directly selected records across categories. Complete retrieval defaults to all categories and respects explicit filters. `policy_deferred_records` distinguishes non-workspace detail deferred by default policy from budget omissions. `presented_records` is the union of distinct records represented by accepted aggregates and detailed groups; `aggregated_records` counts aggregate-only records, `detailed_records` counts occurrence-level records (grouped line locations can repeat), and `omitted_records` counts neither. Pair and member counters describe explicit inventory coverage; `omitted_by_type` identifies omitted entry categories. Category totals in headers are inventory, not occurrence evidence. Markdown uses compact path aliases defined in its header and example evidence IDs; JSON retains full provenance and structured endpoint fields. Symbol queries select only relationships with that exact owner or target; unknown ownership is never filled in by the containing file. Seams retrieve between the original two communities (including new Combined endpoints); their discovery membership and labels are not reinterpreted.
 
 Markdown defaults: 2 KiB for file/symbol briefings, 4 KiB for architectural and file-set briefings or detailed evidence; JSON defaults to 8 KiB; explicit source inclusion defaults to 16 KiB. `--max-bytes` applies to the actual UTF-8 serialized Markdown or JSON response, including mandatory provenance, optional rows, source and final omission counters. No token estimator dependency is introduced. Complete entries are admitted deterministically; absent entries and underlying records are counted. Oversized mandatory metadata or primary source fails before writing stdout/output; use a narrower scope or larger budget. A group too large for the budget may be omitted as a whole; use the filters or complete evidence. `--detail complete` requires `--output`, is deliberately unbounded, always emits JSON, and cannot be combined with source inclusion or `--max-bytes`. All artifacts use exclusive creation; diagnostics go to stderr. `--include-source` reproduces the exact captured primary file or literal entity span, with source range metadata; JSON preserves exact UTF-8 source bytes. `--supporting-source` additionally selects available entity spans and bounded occurrence excerpts, merges adjacent/overlapping ranges, removes overlap with primary source, and reports budget omissions. It does not recursively expand dependencies. Unavailable primary source fails explicitly. Supporting spans with unavailable captured bytes are identified when available as notices. The source-line count measures reproduced line ranges, not model tokens.
 
-P2 schema-2 snapshots contain target membership and compilation contexts but not the extractor's emitted item-level `test_attribute` flag (normalization discarded it). P3 deliberately preserves this canonical schema rather than guessing inline-test entity ownership. Roles use captured workspace Cargo target membership when available, otherwise conservative `path-probable` classification (`tests/`, `examples/`, `benches/`, `build.rs`, `src/`) or `unknown`. A production library compiled as a test harness remains implementation-target membership; shared files may have multiple roles. The selected test-build flag, originating target role, unknown entity owner, and capture test-target request are distinct. Neither test-related roles nor static references establish behavioural coverage or sufficient tests.
+Rust observations retain source roles and originating contexts rather than guessing inline-test entity ownership. Roles use captured workspace Cargo target membership when available, otherwise conservative `path-probable` classification (`tests/`, `examples/`, `benches/`, `build.rs`, `src/`) or `unknown`. A production library compiled as a test harness remains implementation-target membership; shared files may have multiple roles. The selected test-build flag, originating target role, unknown entity owner, and capture test-target request are distinct. Neither test-related roles nor static references establish behavioural coverage or sufficient tests.
 
-### Upgrade from P3 without extracting again
+### Upgrade to P6
 
-```bash
-chmod +x gordian rustc_capture.py build.sh test.sh
-./gordian verify ~/maps/bawi
-./gordian audit ~/maps/bawi --analysis ~/maps/bawi/analysis-behaviour-p3.json --max-lines 5000 --output ~/maps/bawi/audit-community-p31.json
-./gordian verify ~/maps/bawi --analysis ~/maps/bawi/analysis-behaviour-p3.json --audit ~/maps/bawi/audit-community-p31.json
-./gordian export ~/maps/bawi --analysis ~/maps/bawi/analysis-behaviour-p3.json --audit ~/maps/bawi/audit-community-p31.json --output ~/maps/bawi-p31
-```
-
-Existing artifacts remain on disk and are not overwritten. P3 analysis schema 3 remains valid; P3 audit schema 2 is rejected and must be regenerated. For P2 analyses, regenerate with `analyse` first. The default snapshot graph/coverage verification is unchanged. Supplying the analysis alongside audit avoids rerunning Louvain; audit-only use regenerates its recorded analysis, as in P2. Portable validation: `bash test.sh --python-only`; synthetic timing and byte measurements: `python3 tests/benchmark_context.py` and `python3 tests/benchmark_economy.py --baseline /path/to/P3/gordian`.
+Schema 3 is the only supported observation format. Recapture workspaces and regenerate analysis, audit and Observatory exports. See [CONTRACT.md](CONTRACT.md) for the canonical boundary.
 
 ## Obsidian
 
@@ -223,7 +217,7 @@ The generated `.obsidian/graph.json` sets `path:files/`, shows orphans, hides ta
 
 ```text
 bundle/
-  snapshot.json         # sole semantic authority, schema 2 (unchanged)
+  snapshot.json         # sole semantic authority, schema 3
   sources/<file-id>     # exact immutable captured bytes
   run.json              # extraction wall/RSS measurements, not semantic facts
   analysis-*.json       # optional reproducible partitions, measurements, quotient
@@ -236,12 +230,12 @@ bundle/
     files/...
 ```
 
-P1 moves the derived graph and coverage report into each vault, consolidating P0's separate diagnostics report into `coverage.json`. Export regenerates the same report/graph layout rather than maintaining extraction-only variants. Existing schema-2 snapshots with matching captured sources may be analysed directly; no reader for old derived graph or RustMap formats exists. The canonical source bundle is not changed by analysis or export. The analysis artifact records the canonical snapshot SHA-256 fingerprint, projection parameters, algorithm/dependency version, weighting, resolution, seed, levels, membership, measurements and quotient. `verify --analysis` and grouped export reject fingerprint/configuration mismatches, incomplete/noncanonical membership, inconsistent nested levels or measurements. This structural verification does not rerun Louvain or prove that an arbitrary partition is the one produced by the algorithm; rerun `analyse` for independent reproduction. `verify` checks the canonical IDs, referential integrity and source bytes; any available default P1 graph/coverage reports are checked against regeneration. Edited note contents are not verified by this command.
+P1 moves the derived graph and coverage report into each vault, consolidating P0's separate diagnostics report into `coverage.json`. Export regenerates the same report/graph layout rather than maintaining extraction-only variants. Schema-3 snapshots with matching captured sources may be analysed directly; no reader for old derived graph or RustMap formats exists. The canonical source bundle is not changed by analysis or export. The analysis artifact records the canonical snapshot SHA-256 fingerprint, projection parameters, algorithm/dependency version, weighting, resolution, seed, levels, membership, measurements and quotient. `verify --analysis` and grouped export reject fingerprint/configuration mismatches, incomplete/noncanonical membership, inconsistent nested levels or measurements. This structural verification does not rerun Louvain or prove that an arbitrary partition is the one produced by the algorithm; rerun `analyse` for independent reproduction. `verify` checks the canonical IDs, referential integrity and source bytes; any available default P1 graph/coverage reports are checked against regeneration. Edited note contents are not verified by this command.
 
 The code follows one spine:
 
 ```text
-capture.py / rustc_capture.py  ->  extractor/src/main.rs (HIR)
+frontends/rust/capture.py / rustc_capture.py -> frontends/rust/extractor/src/main.rs (HIR)
      observed Cargo units         compact semantic facts
                        ->  snapshot.py   (normalize, validate, persist)
                        ->  evidence.py   (lazy canonical references, spans, coverage)
@@ -251,7 +245,7 @@ capture.py / rustc_capture.py  ->  extractor/src/main.rs (HIR)
                        ->  naming.py     (evidence-backed labels and tags)
                        ->  audit.py      (seams, topology, scope selection)
                        ->  context.py    (scope retrieval, grouping, byte budgets)
-                       ->  roles.py      (target membership / probable path roles)
+                       ->  roles.py      (observed / probable path roles)
                        ->  vault.py      (one exporter, shared evidence rendering)
 ```
 

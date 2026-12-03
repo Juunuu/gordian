@@ -1,3 +1,9 @@
+# P6 validation status
+
+Schema 3 and the independent frontend boundary are implemented on the P6 development branch. The schema-3 Python fixtures, independent contract witness and Observatory witness are provided; execution has not yet been verified. The native Rust build, native witness captures, representative Bawi regression, resource measurements and desktop Observatory acceptance are NOT RUN. The historical results below describe earlier revisions, not the P6 branch.
+
+---
+
 # Gordian P4 final hardening
 
 Checkpoint `1fee265d4c25419d5c5fce188e3df079e60fd226` on `p4-acceptance`. Integration baseline `7ef0d03`. New validation logs and regenerated artifacts are under `~/maps/gordian-p4-acceptance/hardening`. The original acceptance evidence and Bawi worktree were preserved.

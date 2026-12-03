@@ -2,13 +2,13 @@
 
 **Cut through complexity.**
 
-Gordian maps the architecture of Rust workspaces from compiler-backed semantic evidence. Explore how a codebase is connected, identify boundaries worth investigating, and understand what changes when you refactor.
+Gordian maps software architecture from portable, deterministic semantic evidence. Its architectural core is language-independent; Rust is the first available semantic frontend. Explore how a codebase is connected, identify boundaries worth investigating, and understand what changes when you refactor.
 
 It is built for developers working on complex systems and for coding agents that need useful architectural context without repeatedly reading an entire repository.
 
 Gordian runs locally. No LLM, API key, hosted service, database or Obsidian plugin is required.
 
-> **Status:** Pre-release. Native extraction currently supports Linux x86-64, including WSL2. The CLI and artifact formats are still evolving.
+> **Status:** Pre-release. The Rust frontend currently supports Linux x86-64, including WSL2. Other semantic producers can provide valid bundles. The CLI and artifact formats are still evolving.
 
 ## What can Gordian tell you?
 
@@ -25,7 +25,7 @@ These are tools for investigation, not automatic architectural verdicts. Gordian
 
 ### Installation
 
-Native extraction requires a Linux x86-64 environment, Bash, Python 3.11 or newer, rustup, a C toolchain, and access to the Cargo registry for initial builds. Git is used for optional repository provenance.
+The Rust frontend requires a Linux x86-64 environment, Bash, Python 3.11 or newer, rustup, a C toolchain, and access to the Cargo registry for initial builds. Git is used for optional repository provenance.
 
 On Debian or Ubuntu (including WSL2), with rustup already installed:
 
@@ -52,15 +52,15 @@ NetworkX is the only third-party Python runtime dependency. If you already have 
 mkdir -p ~/maps
 
 ./gordian extract ~/dev/my-project \
-  --output ~/maps/my-project \
+  --frontend rust --output ~/maps/my-project \
   --trust-workspace
 
 ./gordian verify ~/maps/my-project
 ```
 
-This creates a portable snapshot of the observed compilation contexts, semantic relationships, captured source and an Obsidian vault.
+This creates a portable snapshot of the observed semantic contexts, semantic relationships, captured source and an Obsidian vault.
 
-The output location must be new and outside the inspected workspace. The workspace requires a valid Cargo lockfile.
+The output location must be new and outside the inspected workspace. The Rust frontend requires a valid Cargo lockfile. For a different producer use `--frontend NAME_OR_EXECUTABLE`; the core requires no Cargo workspace.
 
 **Only capture code you trust.** Cargo build scripts and procedural macros can execute code during extraction. The trust flag is explicit consent, not a sandbox.
 
@@ -81,9 +81,9 @@ Choose the lens that matches your investigation:
 | Lens | Focus |
 | --- | --- |
 | Combined | All eligible resolved and contract relationships |
-| Behaviour | Calls, methods, operators, field references, trait contracts and macro expansion |
-| Structure | Types, field references, implementations and trait contracts |
-| API | Imports, re-exports, module declarations and source inclusion |
+| Behaviour | Operational relationships, including statically observed calls and use |
+| Structure | Type, data, member, inheritance and contract relationships |
+| API | Explicit interface, module, import, export and inclusion relationships |
 
 Lenses can overlap. They describe selected static relationships, not runtime execution or public API visibility.
 
@@ -162,8 +162,8 @@ A comparison works from the saved bundles rather than the live repository. Incom
 
 ```mermaid
 flowchart TD
-    A[Rust workspace] --> B[Cargo compilation capture]
-    B --> C[rust-analyzer semantic extraction]
+    A[Workspace] --> B[Independent semantic frontend]
+    B --> C[Normalized semantic observations]
     C --> D[Canonical snapshot and captured source]
     D --> E[Directed dependency projection]
     E --> F[Community analysis]
@@ -176,7 +176,7 @@ flowchart TD
     G --> J
 ```
 
-Cargo observes the actual compilation units. A pinned rust-analyzer semantic engine resolves static relationships. Gordian normalises those observations into a portable snapshot and derives file-level graphs, communities, measurements and presentations from that evidence.
+The Rust frontend captures Cargo compilation units and resolves relationships through pinned rust-analyzer. It produces the same versioned [observation contract](CONTRACT.md) any other producer can supply. The core consumes only the bundle and derives graphs, communities, measurements and presentations from that evidence. Schema 3 replaces earlier snapshots; recapture maps and regenerate Observatory exports.
 
 Community detection uses a reproducible Louvain configuration over a temporary undirected projection. The authoritative file dependency graph retains direction and the originating evidence.
 
@@ -187,13 +187,13 @@ The snapshot is the semantic authority. Analysis, auditing, context retrieval, c
 - **Evidence over inference.** Preserve canonical identities and provenance. Disclose unresolved observations and unavailable source.
 - **One source of truth.** Capture once, represent once, derive multiple views.
 - **Local and independent.** No external analysis service, telemetry requirement or AI dependency.
-- **Reproducible.** Pin semantic and analytical dependencies, retain compilation context and verify saved artifacts.
+- **Reproducible.** Pin semantic and analytical dependencies, retain observation context and verify saved artifacts.
 - **Economical.** Keep ordinary queries bounded and avoid persistent caches, databases or background services.
 - **Honest about uncertainty.** Missing edges are not proof of independence; static relationships do not prove runtime behaviour.
 
 ## Current limitations
 
-Gordian currently analyses Rust workspaces, with native capture on Linux x86-64 / WSL2. Extraction defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed.
+Gordian currently ships a Rust frontend, with native capture on Linux x86-64 / WSL2. JavaScript, TypeScript and Python frontends are not yet implemented. Extraction defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed.
 
 Some implicit operations, expanded references, block-local items and other static relationships are incompletely observed. Capture diagnostics and omitted compilation units qualify the results. Unsupported compiler configurations may prevent extraction.
 

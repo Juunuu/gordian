@@ -54,6 +54,8 @@ Positions are presentation only and never semantic evidence. Representative posi
 
 ## Export contract
 
+P6 uses Observatory package schema 3. Context labels, native relationship kinds, source languages, derived locations and diagnostics are supplied by the producer-neutral snapshot. Rebuild the plugin and regenerate the vault; older Observatory packages are not supported.
+
 `gordian/manifest.json` binds `catalog.json` by raw byte SHA-256 and size. The catalog binds one or two observation descriptors, up to two comparison descriptors, and every member's bytes. Observation overviews carry workspace files, directed pairs, partition levels and metrics, contexts, roles, audit scope references and coverage. Bounded record blocks and lookup pages hold canonical relationships, entities, modules, files, communities and scopes. Captured source is stored separately. Comparison overviews carry inventory, correspondence, directed pair references, statuses, qualifications and measurements. Schema 2 is required. The plugin checks descriptors and pair conservation. Core owns discovery, comparison and measurement.
 
 ## Native acceptance (not yet run)
