@@ -482,3 +482,18 @@ The plugin's rendering, layout, interaction and UI were replaced: one sleeping f
 Edge picks were 20/20 exact. Node picks with every file shown at whole-workspace zoom were 442/500 and 335/346 exact; the rest are genuinely overlapping files (≤1.5 px apart) and resolve when zoomed. Two defects were found and fixed this way: back-face culling of edge ribbons, and semantic zoom collapsing communities whose centre left the view. The harness was a scratch tool and is not part of the repository.
 
 **NOT RUN:** native Obsidian installation and visual acceptance on real hardware, GPU frame timing (SwiftShader orbit about 32 ms/frame is software rasterisation, not a GPU result), high-DPI rendering, context-loss recovery, and native Rust/HIR witnesses (Core is unchanged).
+
+
+## P7 — ECMAScript semantic frontend (2026-12-03)
+
+P6 base: `9f82364e3cca7f8a7893a68493e66a61bae39039`. ECMAScript implementation and witness revision: `a23e4f67b65a91ada024fd85ec19bd319c171cb8`. [GitHub Actions run 47024121122](https://github.com/Juunuu/gordian/actions/runs/47024121122), both jobs completed successfully. Node 22, locked TypeScript 5.9.3, Python 3.12, NetworkX 3.6.1.
+
+**PASS:** four independent ECMAScript witness groups (canonical Unicode offsets, inferred JavaScript/module aliases/re-exports/CommonJS/external declarations and unavailable sources, configured TypeScript/overloads/contracts/inactive sources/full offline pipeline/historical compatibility, project references). Includes repeat extraction, independent executable and integrated CLI, four projections, analysis/audit verification, bounded context, historical comparison and Markdown/Observatory export. **PASS:** 76 Python tests; 18 Observatory tests, strict TypeScript compilation and production build. No native Rust engine built or invoked in these jobs.
+
+**PASS:** actual Observatory self-capture, snapshot and all four analysis verifications, audit, context, export and actual ArtifactStore load plus lazy pair evidence. One context, 22 workspace files (89 total source descriptors), 6,269 entities, 19,060 relationships: 7,816 resolved, 10,530 contract, 361 unresolved, 353 indirect. Distinct directed workspace pairs: combined 41, behaviour 33, structure 27, API 39. Behaviour audit: three seams and three islands.
+
+Single GitHub-hosted run measurements (not a benchmark distribution): frontend 4.327 s, integrated extraction including verification/default vault 6.24 s wall, peak RSS 448,820 KiB; snapshot 15,365,045 B; map including default vault, four analyses and audit 16,672,005 B; Observatory export 23,635,411 B; evidence briefing 4,062 B against 4,096 B budget. TypeScript compiler/declaration loading has a significant memory cost. No persistent cache.
+
+**NOT RUN:** Bookling real-project capture (private repository, branch `dev/tauri-persistence` inspected at `18a532762454a6387b685df7b09045333f235bc6`; package uses ES modules and `#bookling/*` imports, but authorised checkout into the runner was unavailable). P7 does not modify Bookling. Native Rust build/Clippy and native semantic witnesses were not rerun; native producer and shared core are unchanged from P6 and the portable suites pass. Representative Bawi regression, Bookling resource/architectural acceptance and physical Obsidian desktop acceptance remain outstanding. No Python frontend or polyglot orchestration added.
+
+Reproduce: `npm ci --ignore-scripts --prefix frontends/ecmascript`; `npm test --prefix frontends/ecmascript`; `bash test.sh --python-only`; `npm ci --ignore-scripts --prefix obsidian`; `npm test --prefix obsidian`; `npm run build --prefix obsidian`. See `.github/workflows/p7-check.yml` for the real self-capture and loader check.
