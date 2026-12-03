@@ -10,7 +10,7 @@ import tempfile
 import json
 import shutil
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from capture import assemble, cfg_key, reconcile
+from frontends.rust.capture import assemble, cfg_key, reconcile
 
 
 def replay(archive_dir):

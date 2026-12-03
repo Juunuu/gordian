@@ -29,6 +29,9 @@ def verify_snapshot(s):
     This cannot establish semantic truth independently of the captured engine.
     """
     require(s.get('schema')==3,'Unsupported snapshot schema')
+    require(s.get('status') in ('partial_static','degraded_static'),'Unknown observation status')
+    require(isinstance(s.get('selection'),dict) and isinstance(s.get('coverage'),dict) and isinstance(s.get('diagnostics'),dict),'Invalid observation metadata')
+    require(isinstance(s.get('limitations'),list) and all(isinstance(x,str) for x in s['limitations']),'Invalid limitations')
     def table(name, key):
         result={}
         for row in s[name]:
@@ -61,6 +64,7 @@ def verify_snapshot(s):
             span(site['origin']);span(site['mapping']);link(site['attributed_file'],files,True)
     for c in contexts.values():
         require(c['producer'] in producers and isinstance(c['label'],str) and isinstance(c['anchor'],dict) and isinstance(c['configuration'],dict),'Invalid semantic context')
+        require(isinstance(c['root'],str) and isinstance(c.get('member'),bool) and isinstance(c.get('package'),str),'Invalid context descriptor')
         for _,dep in c.get('deps',[]): link(dep,contexts)
     for f in files.values():
         require(isinstance(f['language'],str) and f['encoding']=='utf-8' and isinstance(f['roles'],dict) and f['scope'] in ('workspace','external','runtime','other'),'Invalid source descriptor')
@@ -100,6 +104,8 @@ def verify_snapshot(s):
     for r in s['file_coverage']:
         link(r.get('module'),modules,True);link(r['context'],contexts);span(r['site'])
         require(not r.get('module') or r['context']==modules[r['module']]['context'], 'Coverage context differs from module')
+        for key in ('considered','unresolved','diagnostic_count'):
+            if key in r: require(type(r[key]) is int and r[key]>=0,'Invalid coverage measurement')
     for r in s['diagnostic_sites']:link(r.get('module'),modules,True);span(r['site'])
 
 

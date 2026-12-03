@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Gordian CLI: capture observations, then investigate architecture."""
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,6 +20,10 @@ HERE=Path(__file__).resolve().parent
 def extract(a, options):
     root=a.workspace.resolve(); output=a.output.resolve()
     require(not output.exists() and not output.is_relative_to(root),'Output must be fresh and outside the workspace')
+    if a.frontend is None:
+        installed=sorted((HERE/'frontends').glob('*/extract.py'))
+        require(len(installed)==1,'Select an installed frontend or executable using --frontend')
+        a.frontend=str(installed[0])
     frontend=Path(a.frontend).expanduser()
     if not frontend.is_file():
         require(a.frontend.isidentifier(),'Invalid frontend name or executable path')
@@ -256,7 +258,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest='command',required=True)
     e=sub.add_parser('extract',help='Build a native semantic snapshot and Obsidian vault')
     e.add_argument('workspace',type=Path);e.add_argument('--output',type=Path,required=True)
-    e.add_argument('--frontend',default='rust',help='Installed frontend name or executable path')
+    e.add_argument('--frontend',help='Installed frontend name or executable path')
     v=sub.add_parser('verify',help='Validate a snapshot, source bundle and file graph')
     v.add_argument('snapshot',type=Path);v.add_argument('--analysis',type=Path);v.add_argument('--audit',type=Path)
     c=sub.add_parser('contexts',help='List captured observation context IDs');c.add_argument('snapshot',type=Path)

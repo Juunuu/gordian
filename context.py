@@ -483,7 +483,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
         selected_entities=[] if entity else [e for i in members for e in ev.entities_by_file.get(i,()) if ep['contexts'] is None or e['context'] in ec]
         used=Counter(x for r in rows for x in (r['owner'],r['target']) if x)
         def symbols():
-            for e in sorted(selected_entities,key=lambda e:(e['kind'] not in ('struct','enum','trait','const','function'),-used[e['id']],e['id'])):
+            for e in sorted(selected_entities,key=lambda e:(-used[e['id']],e['id'])):
                 yield dict(type='symbol',ref=entity_refs[e['id']],name=ev.qualified(e),kind=e['kind'],definition=ev.where(e['source']),context=ctx_refs.get(e['context'],'unscoped')),0,False
         # Pair inventory precedes occurrence detail; the renderer counts their overlap once.
         groups={(direction(rs[0],scope),a,b):rs for (a,b),rs in pairs.items()}

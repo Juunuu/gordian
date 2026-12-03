@@ -67,7 +67,6 @@ def compatibility(a,b,cm,requested,after_requested=None):
     if requested is not None and after_requested is None: right={cm[i] for i in left if i in cm}
     selected={i:j for i,j in cm.items() if i in left and j in right and a.contexts[i]['producer'] not in incompatible_producers}
     excluded=[sorted(left-selected.keys()),sorted(right-set(selected.values()))]
-    uncertain=[]
     issues=['Static observations only; absence is not proof of removal or behavioural equivalence.']
     if incompatible: issues.append('Incompatible capture: '+', '.join(incompatible))
     if changed: issues.append('Capture selection changed; compare corresponding contexts only.')
@@ -90,7 +89,7 @@ def compatibility(a,b,cm,requested,after_requested=None):
                       candidate_unscoped or (unresolved_count_changed and not unresolved_totals_match))
     warning = global_warning or unresolved_count_changed
     if warning: issues.append('Coverage or diagnostics changed; missing observations are not verified removals.')
-    status='incompatible' if incompatible and not selected else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or uncertain or incompatible else 'equivalent-observed-configuration'
+    status='incompatible' if incompatible and not selected else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or incompatible else 'equivalent-observed-configuration'
     return selected,dict(status=status,selection_changes=changed,excluded_before=excluded[0],excluded_after=excluded[1],
         incompatible_fields=incompatible,coverage_warning=warning,global_coverage_warning=global_warning,degraded_capture=degraded,limitations=issues,
         before={k:(sorted(x[k],key=canonical) if k=='omitted_units' else x[k]) for k in ('status','coverage','diagnostics','omitted_units')},after={k:(sorted(y[k],key=canonical) if k=='omitted_units' else y[k]) for k in ('status','coverage','diagnostics','omitted_units')}), right_unresolved
@@ -185,7 +184,7 @@ def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None):
             if {cm[c] for c in old['active_contexts'] if c in cm}!={c for c in new['active_contexts'] if c in cr}: flags.append('active membership changed')
             for c in set(a.coverage.get(i,{}))&cm.keys():
                 before=a.coverage[i][c]; after=b.coverage.get(j,{}).get(cm[c])
-                if after is None or any(after.get(k,0)>before.get(k,0) for k in ('unresolved','diagnostic_count')) or (old['sha256']==new['sha256'] and ('considered' in after and 'considered' in before and after['considered']<before['considered'])):flags.append('endpoint coverage degraded')
+                if after is None or any(k in before and (k not in after or after[k]>before[k]) for k in ('unresolved','diagnostic_count')) or (old['sha256']==new['sha256'] and 'considered' in before and ('considered' not in after or after['considered']<before['considered'])):flags.append('endpoint coverage degraded')
         if status=='observed-removal' and flags:status='no-longer-observed'
         rows.append(dict(status=status,before=describe(a,u),after=describe(b,v),limitations=sorted(set(flags)),
             before_composition=[dict(kind=k[0],resolution=k[1],baseline_context=k[2],count=n) for k,n in sorted(cu.items())],

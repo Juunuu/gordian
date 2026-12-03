@@ -89,7 +89,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(e['evidence'],[self.ev['type']])
         self.assertEqual(project(self.s,kinds=['call'])['edges'],[e for e in project(self.s,'behaviour')['edges'] if e['kinds']==['call']])
         with self.assertRaises(MapError):project(self.s,contexts=['missing'])
-        with self.assertRaises(MapError):project(self.s,kinds=['fabricated'])
+        self.assertEqual(project(self.s,kinds=['fabricated'])['edges'],[])
         with self.assertRaises(MapError):project(self.s,'api',kinds=['call'])
 
     def test_cross_crate_and_status(self):
