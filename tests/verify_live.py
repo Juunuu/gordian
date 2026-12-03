@@ -39,9 +39,9 @@ def verify(path,fixture):
         assert any(fs.get(r['to_file'],'').endswith('client/src/one.rs') and cs[r['context']]['metadata']['target_name'] in ('hir_client','hir-client','one') for r in routes)
         assert any(fs.get(r['to_file'],'').endswith('client/src/two.rs') and cs[r['context']]['metadata']['target_name']=='two' for r in routes)
     elif fixture=='contexts':
-        assert any(not cs[r['context']]['test'] for r in calls('route','ordinary'))
-        assert any(cs[r['context']]['test'] for r in calls('route','unit'))
-        assert all(not cs[es[r['target']]['context']]['test'] for r in calls('check_integration','ordinary'))
+        assert any(not cs[r['context']]['metadata']['test'] for r in calls('route','ordinary'))
+        assert any(cs[r['context']]['metadata']['test'] for r in calls('route','unit'))
+        assert all(not cs[es[r['target']]['context']]['metadata']['test'] for r in calls('check_integration','ordinary'))
         assert calls('check_integration','ordinary')
         assert calls('build_route','cfg_yes')
     else: raise ValueError(fixture)

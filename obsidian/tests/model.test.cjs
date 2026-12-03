@@ -236,3 +236,17 @@ test('sidebar file selection opens its actual ancestor path', async () => {
     assert.ok(atlas.nodes.some(n => n.kind === 'file' && n.id === target));
     s.close();
 });
+
+
+test('language-neutral observation loads without modules or Rust context fields', async () => {
+    const {s,o}=await open('neutral-vault');
+    assert.equal(o.facts.contexts.length,2);
+    assert.deepEqual(new Set(o.facts.contexts.map(c=>c.producer)),new Set(['display','data']));
+    assert.equal(o.facts.pairs.length,2);
+    const cut=buildCut(o.facts,state(o.facts)); conserved(cut,o.facts.pairs.length);
+    const p=o.facts.pairs.find(p=>p.kinds.includes('renders_record'));
+    const rows=await o.page(`pair:${p.source}:${p.target}`,0,'relationships');
+    assert.equal(rows[0].site.derivation,'template');
+    assert.equal(o.files.get(p.source).language,'view');
+    s.close();
+});

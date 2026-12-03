@@ -19,3 +19,6 @@ b['relationships']=[r for r in b['relationships'] if r['id']!=evidence['reverse'
 g=project(s,'behaviour');an=analyse(s,g,paths);au=discover(s,paths,an,g,budget=8);v=root/'current';notes=write_vault(v,s,g,paths,an,audit=au);write_observatory(v,(s,paths),g,notes,an,audit=au)
 subprocess.run([sys.executable,str(CLI),'compare',str(root/'before'),str(after),'--file','a.rs','--lens','behaviour','--observatory','--vault',str(root/'history')],check=True,capture_output=True)
 start=time.perf_counter();make_bundle(root/'large');bundle=load_bundle(root/'large');g=project(bundle[0]);an=analyse(bundle[0],g,bundle[1]);v=root/'large-vault';v.mkdir();write_observatory(v,bundle,g,{},an);print(json.dumps(dict(files=len(g['nodes']),pairs=len(g['edges']),records=len(bundle[0]['relationships']),seconds=round(time.perf_counter()-start,3),package_bytes=sum(p.stat().st_size for p in (v/'gordian').rglob('*') if p.is_file()))))
+
+from test_contract import neutral_bundle
+neutral_bundle(root/'neutral');bundle=load_bundle(root/'neutral');g=project(bundle[0]);an=analyse(bundle[0],g,bundle[1]);v=root/'neutral-vault';notes=write_vault(v,bundle[0],g,bundle[1],an);write_observatory(v,bundle,g,notes,an)
