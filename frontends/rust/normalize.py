@@ -34,8 +34,8 @@ def source_roles(file, contexts):
         if not c['member']: continue
         role=('integration-test' if c['root']==file['path'] else 'test-support') if 'test' in kinds else (
             'example' if 'example' in kinds else 'benchmark' if 'bench' in kinds else 'build-script' if 'custom-build' in kinds else 'implementation' if kinds else None)
-        if role: roles.setdefault(role,set()).add('captured-target')
-    return {k:sorted(v) for k,v in sorted(roles.items())}
+        if role: roles[i]={role:['captured-target']}
+    return roles
 
 
 def absolute(path):
@@ -332,7 +332,7 @@ class RustSnapshot:
         self.coverage.update(Counter('resolution_'+r['resolution'] for r in self.relationships.values()))
         for f in self.files.values():
             f['active_contexts'].sort()
-            f['roles']=source_roles(f,self.contexts)
+            f['context_roles']=source_roles(f,self.contexts)
         self.coverage['workspace_files']=sum(f['workspace'] for f in self.files.values())
         self.coverage['active_workspace_files']=sum(f['workspace'] and bool(f['active_contexts']) for f in self.files.values())
         # Never advertise exhaustive dependency coverage merely because Cargo and HIR loaded.

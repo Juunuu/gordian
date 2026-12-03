@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from frontends.rust.capture import assemble, reconcile, MapError, HOST
-from rustc_capture import is_compilation
+from frontends.rust.rustc_capture import is_compilation
 from frontends.rust.normalize import RustSnapshot
 from snapshot import verify_snapshot, write_json
 from graph import project

@@ -72,6 +72,9 @@ def verify_snapshot(s):
         require(all(isinstance(k,str) and isinstance(v,list) and all(isinstance(x,str) for x in v) for k,v in f['roles'].items()),'Invalid source roles')
         require(all(p not in ('','.','..') for p in f['path'].split('/')),'Invalid logical source path')
         for c in f['active_contexts']:link(c,contexts)
+        for c,roles in f.get('context_roles',{}).items():
+            require(c in f['active_contexts'],'Role context is not active for source')
+            require(all(isinstance(k,str) and isinstance(v,list) and all(isinstance(x,str) for x in v) for k,v in roles.items()),'Invalid context source roles')
         require(len(f['active_contexts'])==len(set(f['active_contexts'])), 'Duplicate active context')
         if f['workspace'] and f['available']:
             require(type(f['bytes']) is int and f['bytes']>=0, 'Invalid captured source length')

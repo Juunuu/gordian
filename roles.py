@@ -6,6 +6,9 @@ def classify(file, contexts):
     roles={k:set(v) for k,v in file['roles'].items()}
     path=file['path']
     def add(role, basis): roles.setdefault(role,set()).add(basis)
+    for observed in file.get('context_roles',{}).values():
+        for role,bases in observed.items():
+            for basis in bases: add(role,basis)
     if not roles:
         p=PurePosixPath(path); parts=p.parts
         if 'tests' in parts[:-1]:

@@ -44,7 +44,7 @@ The core matches a context using its producer, logical root (with uniquely estab
 
 A file descriptor contains `id`, `path`, `language` (display/code-fence name), `encoding: "utf-8"`, `scope` (workspace, external, runtime or other), `workspace` (true exactly for workspace scope), `generated`, `available`, `sha256`, `bytes`, `inventoried`, `active_contexts`, `referenced` and `roles`.
 
-The content hash and byte length are mandatory for captured workspace files and null for uncaptured sources. The bundle stores source bytes only for available workspace files. Inventory, active context membership, reference incidence and isolation are independent properties. `roles` maps role names to explicit evidence-basis strings; the core may use disclosed path heuristics when no role is known. A file's role is not evidence of an entity's ownership.
+The content hash and byte length are mandatory for captured workspace files and null for uncaptured sources. The bundle stores source bytes only for available workspace files. Inventory, active context membership, reference incidence and isolation are independent properties. `roles` maps role names to explicit evidence-basis strings; optional `context_roles` maps active context IDs to role/basis maps, preserving context-specific roles. The core may use disclosed path heuristics when no role is known. A file's role is not evidence of an entity's ownership.
 
 ## Locations and entities
 

@@ -6,7 +6,7 @@ from common import require
 from evidence import Evidence
 from graph import selection, matches, context_label, workspace_pair, file_status
 from snapshot import site_file, fingerprint, digest
-from roles import classify, target_role
+from roles import classify
 from naming import composition, module_paths
 
 
@@ -161,13 +161,13 @@ def grouped(ev, rows, scope, discovery, discovery_kinds, entity_refs, ctx_refs, 
             locs[loc].append(kind)
         occurrence_groups=[dict(kinds={k:counts[k] for k in kinds},locations=loc) for loc,kinds in sorted(locs.items())]
         destination_sites={ev.where(ev.entities[target]['source'] or r['target_site']) if target else ev.where(r['target_site']) for r in rs}
-        role=target_role(ev.files[a],ev.contexts.get(ctx)) if a in ev.files else None
+        roles=sorted(ev.files[a].get('context_roles',{}).get(ctx,{})) if a in ev.files else []
         yield dict(type='evidence',_pair=(a,b) if eligible else None,direction=d,
                    origin_path=ev.path(a),target_path=ev.path(b),origin_owner=ev.entities[owner]['name'] if owner else None,
                    origin_ref=entity_refs[owner] if owner else None,target_name=ev.entities[target]['name'] if target else None,
                    target_ref=entity_refs[target] if target else None,category=category(rs[0],ev.files),
                    context=ctx_refs.get(ctx,'unscoped'),target_context=ctx_refs.get(ev.entities[target]['context'],'unscoped') if target else None,resolution=res,outside_discovery_selection=outside,
-                   graph_eligible=eligible,origin_target_role=role,destination_locations=sorted(destination_sites),
+                   graph_eligible=eligible,origin_roles=roles,destination_locations=sorted(destination_sites),
                    occurrence_groups=occurrence_groups,example_id=relationship_refs[rs[0]['id']],records=len(rs)),len(rs)
 
 
@@ -275,7 +275,7 @@ def entry_md(e, primary=None, aliases=None, meta=None):
         dest=', '.join(p(relative_location(x,e['target_path'])) for x in e['destination_locations'] if x!='no captured span' and x!=meta.get('symbol',{}).get('definition'))
         flags=[e['context'],e['resolution'] if e['resolution']!='resolved' else '', 'extra' if e['outside_discovery_selection'] else '',e['category'] if not e['graph_eligible'] else '']
         if e['target_context'] and e['target_context']!=e['context']: flags.append('target ctx '+e['target_context'])
-        if e['origin_target_role'] in ('integration-test','test-support'):flags.append(e['origin_target_role'])
+        flags.extend(r for r in e['origin_roles'] if r in ('integration-test','test-support'))
         return '- '+safe(f"{e['direction']}: {origin} → {target}; {loc}"+(' → '+dest if dest else '')+'; '+', '.join(x for x in flags if x)+'; #'+e['example_id'])+'\n'
     if t=='dependency':
         n=e['records']; extra=e['outside_discovery']; loc=p(relative_location(e['first_location'],e['origin']))
