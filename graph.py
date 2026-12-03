@@ -1,18 +1,10 @@
 """One directed projection of canonical relationship records; no analytical dependencies."""
 from collections import defaultdict
-from capture import require
+from common import require
 from evidence import Evidence
 
-# Vocabulary emitted by Snapshot.convert and the pinned extractor. Constructors are calls;
-# generic references are intentionally only in Combined. Lenses can overlap.
-LENSES = {
-    'combined': None,
-    'behaviour': frozenset({'call', 'method', 'operator_method', 'operator',
-                            'function_item_value', 'field_reference', 'trait_contract', 'expands_macro'}),
-    'structure': frozenset({'type', 'field_reference', 'implements', 'trait_contract'}),
-    'api': frozenset({'import', 'reexport', 'declares_module', 'includes_source'}),
-}
-KINDS = frozenset().union(*(v for v in LENSES.values() if v is not None), {'reference'})
+# Shared architectural facets, never a list of producer-native kinds.
+LENSES = {'combined': None, 'behaviour': 'behaviour', 'structure': 'structure', 'api': 'api'}
 
 
 def selection(snapshot, lens='combined', contexts=None, kinds=None):
@@ -26,11 +18,11 @@ def selection(snapshot, lens='combined', contexts=None, kinds=None):
     require(lens in LENSES, 'Unknown lens: '+str(lens))
     known = {c['id'] for c in snapshot['contexts']}
     selected = known if contexts is None else set(contexts)
-    require(selected <= known, 'Unknown compilation context ID(s)')
-    allowed = LENSES[lens] if kinds is None else frozenset(kinds)
+    require(selected <= known, 'Unknown observation context ID(s)')
+    allowed = None if kinds is None else frozenset(kinds)
     if kinds is not None:
         require(lens == 'combined', 'Explicit kinds require the combined lens')
-        require(allowed <= KINDS, 'Unknown relationship kind(s): '+', '.join(sorted(allowed-KINDS)))
+        require(all(isinstance(k,str) and k for k in allowed),'Invalid relationship kind')
     # Keep the default inclusive of any unscoped evidence, as P0 was. Explicit
     # selections never admit an unknown or unscoped origin.
     params = dict(lens=lens, contexts=None if contexts is None else sorted(selected),
@@ -40,7 +32,8 @@ def selection(snapshot, lens='combined', contexts=None, kinds=None):
 
 def matches(record, params, allowed, selected=None):
     return ((params['contexts'] is None or record['context'] in (params['contexts'] if selected is None else selected)) and
-            (allowed is None or record['kind'] in allowed))
+            (allowed is None or record['kind'] in allowed) and
+            (params['lens']=='combined' or params['lens'] in record['facets']))
 
 
 def workspace_pair(record, files):
@@ -85,6 +78,4 @@ def selected_contexts(snapshot, graph):
 
 
 def context_label(c):
-    if not c.get('member') and c.get('model'):
-        return c['root']+' ('+c['model']+')'
-    return f"{c.get('package', '?')} / {c.get('target_name', '?')} ({', '.join(c.get('target_kind', []))}{'; test' if c.get('test') else ''})"
+    return c['label']

@@ -85,6 +85,8 @@ def extract(a):
         start=time.monotonic()
         converter=RustSnapshot(root,metadata,units,omitted,Facts(raw),selection)
         snapshot=converter.convert()
+        snapshot['producers']['rust']['compatibility']['extractor_sha256']=hashlib.sha256(engine.read_bytes()).hexdigest()
+        snapshot['producers']['rust']['compatibility']['normalizer_sha256']=hashlib.sha256((HERE/'normalize.py').read_bytes()).hexdigest()
         snapshot['provenance']=git_provenance(root)
         snapshot['provenance']['inputs']={converter.logical(p):h for p,h in sorted(before.items())}
         normalization_seconds=time.monotonic()-start

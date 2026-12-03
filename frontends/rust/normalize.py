@@ -8,6 +8,36 @@ from common import require, MapError
 from snapshot import digest, canonical, site_file
 from frontends.rust.capture import cfg_key, PIN, HOST
 
+# Native kinds and their common architectural facets belong to this producer.
+FACETS = {
+    'behaviour': {'call','method','operator_method','operator','function_item_value','field_reference','trait_contract','expands_macro'},
+    'structure': {'type','field_reference','implements','trait_contract'},
+    'api': {'import','reexport','declares_module','includes_source'},
+}
+
+
+def context_record(info):
+    root=info['root']; member=info['member']
+    anchor={k:info.get(k) for k in ('package','target_name','target_kind','test','member','host_unit','model')}
+    config={k:info.get(k) for k in ('target','edition','cfg','crate_types','emit')}
+    if not member: config['version']=info.get('version')
+    label=(f"{info.get('package','?')} / {info.get('target_name','?')} ({', '.join(info.get('target_kind',[]))}{'; test' if info.get('test') else ''})"
+           if not info.get('model') else root+' ('+info['model']+')')
+    return dict(producer='rust',root=root,package=info.get('package') or root,member=member,
+                label=label,anchor=anchor,configuration=config,deps=info.get('deps',[]),version=info.get('version'),metadata=info)
+
+
+def source_roles(file, contexts):
+    roles={}
+    for i in file['active_contexts']:
+        c=contexts[i]; m=c['metadata']; kinds=set(m.get('target_kind',[]))
+        if not c['member']: continue
+        role=('integration-test' if c['root']==file['path'] else 'test-support') if 'test' in kinds else (
+            'example' if 'example' in kinds else 'benchmark' if 'bench' in kinds else 'build-script' if 'custom-build' in kinds else 'implementation' if kinds else None)
+        if role: roles.setdefault(role,set()).add('captured-target')
+    return {k:sorted(v) for k,v in sorted(roles.items())}
+
+
 def absolute(path):
     return str(Path(path).resolve())
 
@@ -85,6 +115,7 @@ class RustSnapshot:
             info=dict(package=u['package'],version=u['version'],root=self.logical(u['root']),target_name=u['target_name'],
                       target_kind=u['target_kind'],edition=u['edition'],target=u['target'],test=u['test'],host_unit=u['host_unit'],
                       member=u['member'],crate_types=u.get("crate_types",[]),emit=u.get("emit",[]),cfg=list(cfg_key(u['cfg'])),deps=sorted((d['name'],stable(d['crate'])) for d in u['deps']))
+            info=context_record(info)
             ident=digest(info); require(ident not in self.contexts,"Distinct captured units share normalized identity; unsupported environment-only or codegen-only distinction")
             self.contexts[ident]=dict(id=ident,**info)
             return ident
@@ -137,7 +168,7 @@ class RustSnapshot:
             member=logical.startswith(('workspace/','member/')) or (generated and logical.split('/')[1] in self.generated_members)
             data=real.read_bytes() if exists and member else None
             self.files[ident]=dict(id=ident,path=logical,workspace=member,generated=generated,
-                available=exists,sha256=hashlib.sha256(data).hexdigest() if data is not None else None,
+                language='rust', encoding='utf-8', scope='runtime' if logical.startswith('sysroot/') else 'workspace' if member else 'external', roles={}, available=exists,sha256=hashlib.sha256(data).hexdigest() if data is not None else None,
                 bytes=len(data) if data is not None else None, inventoried=False,active_contexts=[],referenced=False)
         return ident
 
@@ -166,6 +197,7 @@ class RustSnapshot:
         # Noncaptured contexts are expected only for sysroot. Never label them Cargo-exact.
         require(k in self.crates,'Unknown HIR context')
         row=self.crates[k]['context']; info=dict(root=self.logical(row['root']),cfg=list(cfg_key(row['cfg_atoms'])),member=False,model='upstream-sysroot')
+        info=context_record(info)
         ident=digest(info); require(self.external_context_keys.setdefault(ident,k)==k,"Distinct upstream sysroot contexts share normalized identity")
         self.contexts[ident]=dict(id=ident,**info); self.context_by_hir[k]=ident; return ident
 
@@ -202,7 +234,9 @@ class RustSnapshot:
         if k in self.entity_ids: return self.entity_ids[k]
         d=self.wire_entities[k]
         module=self.module(d.get('context')); context=self.modules[module]['context'] if module else None
-        info=dict(module=module,context=context,kind=d['entity_kind'],name=d.get('name'),source=self.span(d.get('source')))
+        name=d.get('name'); path=list(self.modules[module]['path']) if module else []
+        qualified='::'.join(path if d['entity_kind']=='module' and path and path[-1]==name else [*path,name or '<unnamed>'])
+        info=dict(module=module,context=context,kind=d['entity_kind'],name=name,qualified=qualified,source=self.span(d.get('source')))
         ident=digest(info)
         require(self.entity_owners.setdefault(ident,k)==k,'Distinct semantic entities have indistinguishable identity')
         self.entity_ids[k]=ident
@@ -217,7 +251,7 @@ class RustSnapshot:
         if dest: self.files[dest]['referenced']=True
         if target and not dest: self.coverage['destination_without_source']+=1
         if not source_file: self.coverage['origin_without_source']+=1
-        info=dict(kind=kind,context=context,owner=owner,target=target,site=site,target_site=target_site,
+        info=dict(kind=kind,facets=sorted(k for k,v in FACETS.items() if kind in v),context=context,owner=owner,target=target,site=site,target_site=target_site,
                   from_file=source_file,to_file=dest,resolution=resolution,evidence=extra or {})
         key=digest(info); self.relationships[key]=dict(id=key,**info)
 
@@ -290,7 +324,9 @@ class RustSnapshot:
         for k in self.wire_entities: self.entity(k)
         for k in self.wire_files: self.file(k)
         self.coverage.update(Counter('resolution_'+r['resolution'] for r in self.relationships.values()))
-        for f in self.files.values(): f['active_contexts'].sort()
+        for f in self.files.values():
+            f['active_contexts'].sort()
+            f['roles']=source_roles(f,self.contexts)
         self.coverage['workspace_files']=sum(f['workspace'] for f in self.files.values())
         self.coverage['active_workspace_files']=sum(f['workspace'] and bool(f['active_contexts']) for f in self.files.values())
         # Never advertise exhaustive dependency coverage merely because Cargo and HIR loaded.
@@ -301,7 +337,7 @@ class RustSnapshot:
                 'Some imports/globs, implicit operations, block-local declarations and expansion references may not be enumerated.',
                 'HIR diagnostics and source-less entities can limit coverage.']
         omitted=[{'package':u['package'],'root':self.logical(u['root']),'reason':u['reason']} for u in self.omitted]
-        result=dict(schema=2,engine_revision=PIN,selection=self.selection,status='degraded_static' if self.omitted or self.diagnostics.get('macro_errors') or self.diagnostics.get('parse_diagnostic') else 'partial_static',limitations=limits,omitted_units=omitted,
+        result=dict(schema=3,producers={'rust':{'engine_revision':PIN,'compatibility':{'engine':PIN,'target':self.selection.get('target'),'toolchain':self.selection.get('toolchain'),'contract':3}}},selection=self.selection,status='degraded_static' if self.omitted or self.diagnostics.get('macro_errors') or self.diagnostics.get('parse_diagnostic') else 'partial_static',limitations=limits,omitted_units=omitted,
                     coverage=dict(self.coverage),diagnostics=dict(self.diagnostics),file_coverage=sorted(self.file_coverage,key=canonical),diagnostic_sites=sorted(self.diagnostic_sites,key=canonical),
                     contexts=sorted(self.contexts.values(),key=lambda x:x['id']),modules=sorted(self.modules.values(),key=lambda x:x['id']),
                     files=sorted(self.files.values(),key=lambda x:x['id']),entities=sorted(self.entities.values(),key=lambda x:x['id']),

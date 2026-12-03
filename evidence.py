@@ -3,8 +3,8 @@ from collections import Counter, defaultdict
 from functools import cached_property
 from bisect import bisect_left
 import re
-from capture import require
-from snapshot import Snapshot
+from common import require
+from snapshot import site_file
 
 
 class Evidence:
@@ -50,15 +50,15 @@ class Evidence:
     def entities_by_file(self):
         index = defaultdict(list)
         for e in self.entities.values():
-            index[Snapshot.site_file(e['source'])].append(e)
+            index[site_file(e['source'])].append(e)
         return index
 
     @cached_property
     def coverage(self):
         index=defaultdict(lambda:defaultdict(Counter))
         for row in self.snapshot['file_coverage']:
-            i=Snapshot.site_file(row['site']); counts=index[i][row['context']]
-            counts.update({k:row[k] for k in ('considered','unresolved','other_diagnostics','macro_errors')})
+            i=site_file(row['site']); counts=index[i][row['context']]
+            counts.update({k:v for k,v in row.items() if type(v) is int and v>=0})
             counts['records']+=1
         return index
 
@@ -113,10 +113,7 @@ class Evidence:
         return name+(':' if compact else ', line ')+str(first)+(f'–{last}' if last!=first else '')
 
     def qualified(self, e):
-        m=self.modules.get(e['module'], {})
-        path=list(m.get('path',[])); name=e['name'] or '<unnamed>'
-        if e['kind']=='module' and path and path[-1]==name: return '::'.join(path)
-        return '::'.join([*path,name])
+        return e.get('qualified') or e['name'] or '<unnamed>'
 
     def resolve_file(self, query):
         q=query.replace('\\','/').removeprefix('./')
@@ -127,7 +124,7 @@ class Evidence:
         return matches[0]['id']
 
     def resolve_entity(self, query, members=None):
-        candidates=[e for e in self.entities.values() if Snapshot.site_file(e['source']) in self.files and self.files[Snapshot.site_file(e['source'])]['workspace'] and (members is None or Snapshot.site_file(e['source']) in members)]
+        candidates=[e for e in self.entities.values() if site_file(e['source']) in self.files and self.files[site_file(e['source'])]['workspace'] and (members is None or site_file(e['source']) in members)]
         exact=[e for e in candidates if e['id']==query]
         matches=exact or [e for e in candidates if query in (e['name'],self.qualified(e)) or (len(query)>=12 and e['id'].startswith(query))]
         require(len(matches)==1, 'Symbol selector must match exactly one entity: '+query+'; matches: '+', '.join(self.qualified(e)+' '+e['id'] for e in sorted(matches,key=lambda e:e['id'])[:6]))

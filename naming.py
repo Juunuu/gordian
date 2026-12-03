@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 import re
 from graph import selected_contexts
-from snapshot import Snapshot
+from snapshot import site_file
 from evidence import Evidence
 
 
@@ -12,17 +12,16 @@ def module_paths(snapshot, graph, evidence=None):
     contexts = {i:c for i,c in evidence.contexts.items() if i in chosen}
     result = defaultdict(set)
     for m in snapshot['modules']:
-        i=Snapshot.site_file(m['source']); c=contexts.get(m['context'])
+        i=site_file(m['source']); c=contexts.get(m['context'])
         if i in graph['nodes'] and c:
             result[i].add((c.get('package') or c['root'], *m['path']))
     return result
 
 
 def physical(path):
-    parts=path.removesuffix('.rs').split('/')
+    parts=path.split('/')
     if parts[0] in ('workspace','member'): parts=parts[1:]
-    if parts and parts[0]=='crates': parts=parts[1:]
-    return tuple(p for p in parts if p!='src')
+    return tuple(parts)
 
 
 def display(members, files, modules):
@@ -40,7 +39,7 @@ def display(members, files, modules):
         choices=paths[members[0]]
         if len(choices)==1:
             p=next(iter(choices)); label=p[0]+(' · '+' / '.join(p[1:]) if len(p)>1 else '')
-            if len(p)==1: label+=' · '+files[members[0]]['path'].rsplit('/',1)[-1].removesuffix('.rs')
+            if len(p)==1: label+=' · '+files[members[0]]['path'].rsplit('/',1)[-1]
         else:
             label=' / '.join(physical(files[members[0]]['path'])); fallback=True
     elif len(roots)>1:
