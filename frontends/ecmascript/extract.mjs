@@ -21,7 +21,7 @@ const nullsite = null;
 export function extract(root, output) {
     const start=performance.now(), p=discover(root);
     const contexts=new Map(), files=new Map(), entities=new Map(), relationships=new Map();
-    const physical=new Map(), sourceOffsets=new WeakMap(), coverage=[], diagnosticSites=[], counters={};
+    const physical=new Map(), membership=new Map(), sourceOffsets=new WeakMap(), coverage=[], diagnosticSites=[], counters={};
     const bump=k=>counters[k]=(counters[k]??0)+1;
     const limitations=[
         'Static compiler observations, not runtime traces; mutable bindings, structural typing, reflection and dynamic dispatch can change runtime targets.',
@@ -196,10 +196,15 @@ export function extract(root, output) {
             }
             ts.forEachChild(n,visit);
         }
-        const active=program.getSourceFiles().filter(sf=>source(sf.fileName)&&p.workspace(path.resolve(root,sf.fileName)));
+        const programSources=program.getSourceFiles();
+        for(const sf of programSources) {
+            const abs=path.resolve(root,sf.fileName);
+            if(!membership.has(abs)) membership.set(abs,new Set());
+            membership.get(abs).add(ctx);
+        }
+        const active=programSources.filter(sf=>source(sf.fileName)&&p.workspace(path.resolve(root,sf.fileName)));
         for(const sf of active) {
             const f=file(sf.fileName);
-            if(!f.active_contexts.includes(ctx)) f.active_contexts.push(ctx);
             rows.set(f.id,{context:ctx,module:null,site:site(sf),considered:0,unresolved:0,diagnostic_count:0});
         }
         for(const d of [...program.getOptionsDiagnostics(),...program.getGlobalDiagnostics()]) diagnostic(d,ctx);
@@ -212,8 +217,8 @@ export function extract(root, output) {
         }
         coverage.push(...rows.values());
     }
-    for(const f of files.values()) {
-        f.active_contexts=sorted(f.active_contexts);
+    for(const [abs,f] of physical) {
+        f.active_contexts=sorted(membership.get(abs)??[]);
         if(f.workspace&&!f.available) p.omitted.push({scope:f.path,reason:'workspace source unavailable'});
     }
     const rels=[...relationships.values()];
