@@ -67,12 +67,7 @@ export function extract(root, output) {
         visiting.add(entry);
         const deps=entry.refs.map(ref=>[p.logical(ref.path),context(ref)]).filter(([,c])=>c!==null);
         const anchor=p.logical(entry.path), pkg=p.packageName(entry.path);
-        const manifest=entry.synthetic?p.readFile(entry.path):undefined;
-        let packageSettings=null;
-        if(manifest) try {
-            const m=JSON.parse(manifest);
-            packageSettings={type:m.type??null,imports:m.imports??null,exports:m.exports??null};
-        } catch {}
+        const packageSettings=p.packageSettings(path.dirname(entry.path));
         const ctx=intern(contexts,{producer:'ecmascript',root:anchor,package:pkg,member:true,label:pkg+' / '+anchor,
             anchor:{project:anchor,mode:entry.synthetic?'inferred':'configured'},
             configuration:{options:p.normalize(entry.parsed.options),package:packageSettings,caseSensitive:ts.sys.useCaseSensitiveFileNames},
@@ -102,7 +97,7 @@ export function extract(root, output) {
             if(entityByNode.has(n)) return entityByNode.get(n);
             const sf=n.getSourceFile();
             if(!sf) return null;
-            const name=named(n)??(ts.isConstructorDeclaration(n)?'constructor':null);
+            const name=named(n)??(ts.isConstructorDeclaration(n)?'constructor':null)??((ts.isArrowFunction(n)||ts.isFunctionExpression(n))&&n.parent.initializer===n?named(n.parent):null);
             const ancestors=[];
             for(let a=n.parent;a&&!ts.isSourceFile(a);a=a.parent) if(entityNode(a)) ancestors.unshift(named(a));
             const qualified=name!==null&&ancestors.every(a=>a!==null)?[p.logical(sf.fileName),...ancestors,name].join('::'):null;
@@ -137,14 +132,17 @@ export function extract(root, output) {
         function symbolRelation(n, symbol, native, facets, contract=false) {
             const ds=declarations(symbol);
             if(ds.length===1) relation(n,native,facets,contract||declaration(ds[0].getSourceFile().fileName)?'contract':'resolved',ds[0]);
-            else if(ds.length>1) relation(n,native,facets,'contract',null,ds);
+            else if(ds.length>1) {
+                const paths=new Set(ds.map(d=>d.getSourceFile().fileName));
+                relation(n,native,facets,'contract',null,ds,paths.size===1?[...paths][0]:null);
+            }
             else relation(n,native,facets,'unresolved');
         }
         function moduleRelation(n,spec,native) {
             if(!spec || !ts.isStringLiteralLike(spec)) { relation(n,native,['api'],'indirect');return; }
             const ds=declarations(checker.getSymbolAtLocation(spec));
             if(ds.length===1) { relation(spec,native,['api'],declaration(ds[0].getSourceFile().fileName)?'contract':'resolved',ds[0]);return; }
-            if(ds.length>1) { relation(spec,native,['api'],'contract',null,ds);return; }
+            if(ds.length>1) { const paths=new Set(ds.map(d=>d.getSourceFile().fileName));relation(spec,native,['api'],'contract',null,ds,paths.size===1?[...paths][0]:null);return; }
             const result=program.getResolvedModuleFromModuleSpecifier(spec,spec.getSourceFile())?.resolvedModule;
             if(result) relation(spec,native,['api'],declaration(result.resolvedFileName)?'contract':'resolved',null,[],result.resolvedFileName);
             else relation(spec,native,['api'],'unresolved');
@@ -167,7 +165,7 @@ export function extract(root, output) {
             // Signature evidence is not proof of the concrete implementation.
             // Only a unique directly named function definition supplies a static call target.
             const direct=!!d&&ts.isIdentifier(expression)&&ts.isFunctionDeclaration(d)&&!!d.body&&ds.length===1&&ds[0]===d;
-            if(d) relation(n,native,['behaviour'],direct?'resolved':'contract',d,ds);
+            if(d?.getSourceFile()) relation(n,native,['behaviour'],direct?'resolved':'contract',d,ds);
             else if(ds.length===1&&ts.isClassLike(ds[0])&&ts.isNewExpression(n)) relation(n,native,['behaviour'],'contract',ds[0]);
             else relation(n,native,['behaviour'],'indirect',null,ds);
         }
@@ -178,7 +176,8 @@ export function extract(root, output) {
             else if(ts.isImportEqualsDeclaration(n)&&ts.isExternalModuleReference(n.moduleReference)) moduleRelation(n,n.moduleReference.expression,'commonjs_import');
             else if(ts.isImportTypeNode(n)&&ts.isLiteralTypeNode(n.argument)) moduleRelation(n,n.argument.literal,'type_import');
             else if(ts.isCallExpression(n)||ts.isNewExpression(n)) call(n);
-            else if(ts.isPropertyAccessExpression(n)) symbolRelation(n.name,checker.getSymbolAtLocation(n.name),'property_access',['behaviour'],true);
+            else if(ts.isShorthandPropertyAssignment(n)) symbolRelation(n.name,checker.getShorthandAssignmentValueSymbol(n),'symbol_reference',[]);
+            else if(ts.isPropertyAccessExpression(n)) symbolRelation(n.name,checker.getSymbolAtLocation(n.name),isType(n)?'type_reference':'property_access',isType(n)?['structure']:['behaviour'],true);
             else if(ts.isElementAccessExpression(n)) {
                 const arg=n.argumentExpression;
                 if(arg&&(ts.isStringLiteralLike(arg)||ts.isNumericLiteral(arg))) symbolRelation(arg,checker.getPropertyOfType(checker.getTypeAtLocation(n.expression),arg.text),'property_access',['behaviour'],true);
@@ -219,7 +218,7 @@ export function extract(root, output) {
     const query=(...args)=>{try{return execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return null;}};
     const revision=query('rev-parse','HEAD'), dirty=revision?query('status','--porcelain','--untracked-files=normal'):null;
     const inputs=Object.fromEntries([...p.captured].filter(([f])=>p.workspace(f)).map(([f,c])=>[p.logical(f),c.sha256]));
-    const snapshot={schema:3,producers:{ecmascript:{version:'0.1.0',compatibility:{compiler:ts.version,normalizer:1,nodeMajor:Number(process.versions.node.split('.')[0])}}},
+    const snapshot={schema:3,producers:{ecmascript:{version:'0.1.0',compatibility:{compiler:ts.version,normalizer:1,implementation:hash(fs.readFileSync(new URL('./extract.mjs',import.meta.url))),discovery:hash(fs.readFileSync(new URL('./project.mjs',import.meta.url))),nodeMajor:Number(process.versions.node.split('.')[0])}}},
         selection:{projectDiscovery:'configured-or-inferred-package',typescript:ts.version},
         status:p.omitted.length||counters.compiler_diagnostics?'degraded_static':'partial_static',limitations,
         coverage:{resolution_unresolved:rels.filter(r=>r.resolution==='unresolved').length,reference_sites_unresolved:rels.filter(r=>r.resolution==='unresolved').length,
