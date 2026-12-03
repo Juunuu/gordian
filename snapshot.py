@@ -110,6 +110,12 @@ def verify_snapshot(s):
         link(e['module'],modules,True);link(e['context'],contexts,True);span(e['source'])
         require(isinstance(e.get('qualified'),str) or e.get('qualified') is None,'Invalid qualified name')
         require(not e['module'] or e['context']==modules[e['module']]['context'],'Entity context mismatch')
+    # Optional canonical enrichment; original and older bundles remain valid.
+    reports=s.get('boundary_resolution',{})
+    require(isinstance(reports,dict),'Invalid boundary reports')
+    counts, candidates, enriched = {}, set(), set()
+    def boundary_key(r,mechanism,selector,binding):
+        return canonical([r['context'],r['owner'],r['site'],r['from_file'],mechanism,selector,binding])
     for r in relations.values():
         link(r['context'],contexts,True);link(r['owner'],entities,True);link(r['target'],entities,True)
         link(r['from_file'],files,True);link(r['to_file'],files,True)
@@ -127,13 +133,15 @@ def verify_snapshot(s):
         source=site_file(r['site']) or (site_file(entities[r['owner']]['source']) if r['owner'] else None)
         dest=site_file(entities[r['target']]['source']) if r['target'] else site_file(r['target_site'])
         require(source==r['from_file'] and dest==r['to_file'],'File projection differs from evidence')
-    # Resolution is a canonical enrichment, not another graph or capture context.
-    # Reports are optional for older snapshots and original producer bundles.
-    reports=s.get('boundary_resolution',{})
-    require(isinstance(reports,dict),'Invalid boundary reports')
-    counts={}
-    for r in relations.values():
-        resolver=r['evidence'].get('metadata',{}).get('resolver')
+        metadata=extra.get('metadata',{})
+        fact=metadata.get('boundary_candidate')
+        if fact is not None:
+            require(isinstance(fact,dict) and isinstance(fact.get('mechanism'),str) and bool(fact['mechanism'])
+                    and all(fact.get(k) is None or isinstance(fact[k],str) for k in ('selector','binding'))
+                    and r['site'] is not None and r['context'] is not None and source is not None,
+                    'Invalid boundary candidate')
+            candidates.add(boundary_key(r,fact['mechanism'],fact.get('selector'),fact.get('binding')))
+        resolver=metadata.get('boundary_resolver')
         if resolver is None:
             continue
         require(isinstance(resolver,str) and resolver in reports and r['kind']==resolver,
@@ -144,14 +152,19 @@ def verify_snapshot(s):
                 'Boundary resolution differs from destination evidence')
         require(r['to_file'] is None or files[r['to_file']]['workspace'],
                 'Boundary destination is not a workspace source')
+        require(all(metadata.get(k) is None or isinstance(metadata[k],str) for k in ('selector','binding')),
+                'Invalid boundary selector')
+        enriched.add(boundary_key(r,resolver,metadata.get('selector'),metadata.get('binding')))
         key=(resolver,r['resolution'])
         counts[key]=counts.get(key,0)+1
+    require(enriched<=candidates,'Boundary relationship lacks an original candidate')
     for name,report in reports.items():
         require(isinstance(name,str) and bool(name) and isinstance(report,dict) and
                 type(report.get('version')) is int and report['version']>0,
                 'Invalid boundary resolver identity')
         deps=report.get('producers')
-        require(isinstance(deps,list) and deps==sorted(set(deps)) and set(deps)<=producers.keys(),
+        require(isinstance(deps,list) and bool(deps) and all(isinstance(d,str) for d in deps)
+                and deps==sorted(set(deps)) and set(deps)<=producers.keys(),
                 'Invalid boundary producer dependencies')
         expected={state:counts.get((name,state),0) for state in ('contract','indirect','unresolved')}
         expected['considered']=sum(expected.values())

@@ -125,7 +125,7 @@ export function extract(root, output) {
             if(boundary) {
                 evidence.metadata={boundary_candidate:boundary.fact};
                 if(boundary.argument) (evidence.locations??={}).boundary_argument=site(sf,boundary.argument);
-                if(boundary.binding) (evidence.locations??={}).boundary_binding=site(sf,boundary.binding);
+                if(boundary.binding) (evidence.locations??={}).boundary_binding=site(boundary.binding.getSourceFile(),boundary.binding);
             }
             const row={kind:native,facets,context:ctx,owner:owner(n),target,site:loc,target_site:target?null:dest,from_file:loc.file,to_file:dest?.file??null,resolution,evidence};
             intern(relationships,row);
@@ -261,7 +261,7 @@ export function extract(root, output) {
     const query=(...args)=>{try{return execFileSync('git',['--no-optional-locks','-c','core.fsmonitor=false','-C',root,...args],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return null;}};
     const revision=query('rev-parse','HEAD'), dirty=revision?query('status','--porcelain','--untracked-files=normal','--ignore-submodules=all'):null;
     const inputs=Object.fromEntries([...p.captured].map(([f,c])=>[p.logical(f),c.sha256]));
-    const snapshot={schema:3,producers:{ecmascript:{version:'0.1.0',compatibility:{compiler:ts.version,normalizer:1,implementation:hash(fs.readFileSync(new URL('./extract.mjs',import.meta.url))),discovery:hash(fs.readFileSync(new URL('./project.mjs',import.meta.url))),nodeMajor:Number(process.versions.node.split('.')[0])}}},
+    const snapshot={schema:3,producers:{ecmascript:{version:'0.1.0',compatibility:{compiler:ts.version,normalizer:1,boundary_facts:{'tauri.command':1},implementation:hash(fs.readFileSync(new URL('./extract.mjs',import.meta.url))),discovery:hash(fs.readFileSync(new URL('./project.mjs',import.meta.url))),nodeMajor:Number(process.versions.node.split('.')[0])}}},
         selection:{projectDiscovery:'configured-or-inferred-package',typescript:ts.version},
         status:p.omitted.length||counters.compiler_diagnostics?'degraded_static':'partial_static',limitations,
         coverage:{resolution_unresolved:rels.filter(r=>r.resolution==='unresolved').length,reference_sites_unresolved:rels.filter(r=>r.resolution==='unresolved').length,

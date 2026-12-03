@@ -1,12 +1,13 @@
 """Resolve explicit interpreter/script contracts without running a process."""
 NAME = 'process.script'
 VERSION = 1
-PRODUCERS = {'python','ecmascript','rust'}
+PRODUCERS = {'python','ecmascript'}
 FACETS = ['behaviour']
 
 
 def applicable(producers):
-    return 'python' in producers and len(producers) > 1
+    return (PRODUCERS <= producers.keys() and
+            producers['python']['compatibility'].get('boundary_facts',{}).get(NAME) == VERSION)
 
 
 def resolve(obs):
@@ -17,10 +18,8 @@ def resolve(obs):
             continue
         f = obs.by_path.get(fact.get('selector'))
         interpreter = fact.get('binding')
-        allowed = {'node': {'javascript','typescript'},'python': {'python'}}
         # Node's ordinary script launcher does not imply a TS loader.
-        if interpreter == 'node':
-            allowed['node'] = {'javascript'}
+        allowed = {'node': {'javascript'},'python': {'python'}}
         if f and (f['language'] not in allowed.get(interpreter,set()) or not f['active_contexts']):
             f = None
         dest = {'file':f['id'],'bytes':None} if f else None

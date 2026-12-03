@@ -2,6 +2,7 @@
 from collections import defaultdict
 from pathlib import PurePosixPath
 import re
+from snapshot import site_file
 
 NAME = 'tauri.command'
 VERSION = 1
@@ -14,7 +15,8 @@ COMMAND = re.compile(rb'#\s*\[\s*tauri\s*::\s*command\s*\]\s*(?:(?:pub(?:\s*\([^
 
 
 def applicable(producers):
-    return PRODUCERS <= producers.keys()
+    return (PRODUCERS <= producers.keys() and
+            producers['ecmascript']['compatibility'].get('boundary_facts',{}).get(NAME) == VERSION)
 
 
 def application(path):
@@ -27,7 +29,7 @@ def application(path):
 
 def command_site(obs, entity):
     site = obs.literal(entity['source'])
-    if not site:
+    if not site or site_file(entity['source']) != site['file']:
         return None
     start,end = site['bytes']
     data = obs.source(site['file'])
@@ -37,13 +39,16 @@ def command_site(obs, entity):
     segment = data[prefix:min(len(data),max(end,start+128))]
     for match in COMMAND.finditer(segment):
         a,b = prefix+match.start(), prefix+match.end()
-        if a <= start < b and match[1].decode() == entity['name']:
+        # Do not mistake a commented-out attribute for a real one. An exact
+        # semantic declaration start is authoritative; otherwise the attribute
+        # must start its own line and be immediately followed by this fn.
+        line = data.rfind(b'\n',0,a)+1
+        if a <= start < b and (a == start or not data[line:a].strip()) and match[1].decode() == entity['name']:
             return {'file':site['file'],'bytes':[a,b]}
     return None
 
 
 def registry(obs):
-    from . import reference
     functions, handlers = defaultdict(list), defaultdict(list)
     apps = set()
     for file in obs.by_path.values():

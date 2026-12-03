@@ -9,7 +9,7 @@ import tempfile
 
 from common import require
 from compose import compose_bundles
-from snapshot import load_bundle
+from snapshot import load_bundle, verify_snapshot, write_json
 
 HERE = Path(__file__).resolve().parent
 # This is only a discovery walk; actual source ownership, exclusions, semantic
@@ -86,12 +86,17 @@ def frontend_options(values):
     return result
 
 
-def publish(bundle, output):
-    from boundaries import resolve_bundle
+def publish(bundle, output, verified=None):
     from graph import project
     from vault import write_vault
-    resolve_bundle(bundle)
-    snapshot, paths = load_bundle(bundle)
+    snapshot, paths = verified if verified is not None else load_bundle(bundle)
+    if len(snapshot['producers']) > 1:
+        from boundaries import resolve
+        enriched = resolve(snapshot, paths)
+        if enriched is not snapshot:
+            verify_snapshot(enriched)
+            write_json(bundle/'snapshot.json', enriched)
+            snapshot = enriched
     graph = project(snapshot)
     write_vault(bundle/'vault', snapshot, graph, paths)
     require(not output.exists(), 'Output appeared during extraction')
@@ -110,6 +115,7 @@ def extract(workspace, output, frontend=None, options=(), scoped_options=()):
     with tempfile.TemporaryDirectory(prefix='.gordian-extract-',dir=output.parent) as temp:
         temp = Path(temp)
         bundle = temp/'bundle'
+        verified = None
         if frontend is not None:
             require(not routed, 'Use direct frontend options with --frontend')
             invoke(explicit_frontend(frontend), root, bundle, options)
@@ -139,14 +145,15 @@ def extract(workspace, output, frontend=None, options=(), scoped_options=()):
                 captures[0][1].rename(bundle)
             else:
                 compose_bundles(captures,bundle)
-            snapshot, _ = load_bundle(bundle)
+            verified = load_bundle(bundle)
+            snapshot, _ = verified
             for f in snapshot['files']:
                 if f['workspace'] and f['available'] and f['path'].startswith('workspace/'):
                     path = root/f['path'].removeprefix('workspace/')
                     require(path.is_file() and path.resolve().is_relative_to(root)
                             and hash_file(path)==f['sha256'],
                             'Workspace source changed during capture: '+f['path'])
-        publish(bundle,output)
+        publish(bundle,output,verified)
 
 
 def compose(inputs, output):

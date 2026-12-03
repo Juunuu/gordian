@@ -102,13 +102,32 @@ def compatibility(a,b,cm,requested,after_requested=None):
             if u.keys()!=v.keys() or any(signature(u[k])!=signature(v[k]) or
                     'degraded_static' in (u[k]['status'],v[k]['status']) for k in u.keys() & v.keys()):
                 affected_producers.append(p)
-    warning = global_warning or unresolved_count_changed or bool(affected_producers)
+    # Boundary evidence depends on the resolver and on both language producers,
+    # not merely the context which owns the invoking source.
+    brx,bry=x.get('boundary_resolution',{}),y.get('boundary_resolution',{})
+    boundary_warnings={}
+    for name in sorted(brx.keys() | bry.keys()):
+        u,v=brx.get(name),bry.get(name)
+        reasons=[]
+        if not u or not v or (u['version'],u['producers'])!=(v['version'],v['producers']):
+            reasons.append('resolver unavailable or incompatible')
+        else:
+            if any(u['coverage'][k]!=v['coverage'][k] for k in ('indirect','unresolved')):
+                reasons.append('resolver coverage changed')
+            deps=set(u['producers']) | set(v['producers'])
+            if deps & (incompatible_producers | set(affected_producers)):
+                reasons.append('dependent producer coverage or compatibility changed')
+        if reasons:
+            boundary_warnings[name]=reasons
+    warning = global_warning or unresolved_count_changed or bool(affected_producers) or bool(boundary_warnings)
     if affected_producers: issues.append('Producer coverage changed or degraded: '+', '.join(affected_producers))
+    if boundary_warnings: issues.append('Boundary observations qualified: '+', '.join(boundary_warnings))
     if warning: issues.append('Coverage or diagnostics changed; missing observations are not verified removals.')
     status='incompatible' if incompatible and not selected else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or incompatible else 'equivalent-observed-configuration'
     return selected,dict(status=status,selection_changes=changed,excluded_before=excluded[0],excluded_after=excluded[1],
         incompatible_fields=incompatible,coverage_warning=warning,global_coverage_warning=global_warning,degraded_capture=degraded,limitations=issues,
         **({'producer_coverage_warnings':affected_producers} if scoped else {}),
+         **({'boundary_resolution_warnings':boundary_warnings} if brx or bry else {}),
         before={k:(sorted(x[k],key=canonical) if k=='omitted_units' else x[k]) for k in ('status','coverage','diagnostics','omitted_units')},after={k:(sorted(y[k],key=canonical) if k=='omitted_units' else y[k]) for k in ('status','coverage','diagnostics','omitted_units')}), right_unresolved
 
 
@@ -156,7 +175,7 @@ def entities_correspond(a,b,fm,cm):
     return unique_pairs(a.entities,b.entities,lambda e:key(e,a,0),lambda e:key(e,b,1))
 
 
-def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None):
+def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None,all_contexts=None):
     reverse={j:i for i,j in fm.items()}; cr={j:i for i,j in cm.items()}
     def normalize(p,side):return tuple(('before',i) if side==0 else ('before',reverse[i]) if i in reverse else ('after',i) for i in p)
     def collect(g,m,side):
@@ -179,16 +198,37 @@ def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None):
         if not e:return None
         return dict(files=[e['source'],e['target']],paths=[ev.files[i]['path'] for i in (e['source'],e['target'])],
                     composition=dict(sorted(Counter(ev.relations[i]['kind'] for i in e['evidence']).items())),records=len(e['evidence']),evidence=e['evidence'])
+    destination_contexts = all_contexts if all_contexts is not None else cm
+    destination_reverse = set(destination_contexts.values())
+    def boundary_flags(ev,edge,side):
+        flags=set()
+        for ident in edge['evidence'] if edge else ():
+            r=ev.relations[ident]
+            evidence=r['evidence']
+            name=evidence.get('metadata',{}).get('boundary_resolver')
+            if not name:
+                continue
+            flags.update(name+': '+reason for reason in compat.get('boundary_resolution_warnings',{}).get(name,()))
+            contexts={ref['id'] for key,ref in evidence.get('references',{}).items()
+                      if key.startswith('destination_context_') and ref['table']=='contexts'}
+            if r['target'] and ev.entities[r['target']]['context']:
+                contexts.add(ev.entities[r['target']]['context'])
+            if contexts - (destination_contexts.keys() if side==0 else destination_reverse):
+                flags.add(name+': destination context correspondence unavailable')
+        return flags
     rows=[]
     for p in sorted(x.keys()|y.keys()):
         u,v=x.get(p),y.get(p); cu,cv=composition(a,u,0),composition(b,v,1)
+        boundary = (boundary_flags(a,u,0) | boundary_flags(b,v,1)
+                    if a.snapshot.get('boundary_resolution') or b.snapshot.get('boundary_resolution') else set())
         status='retained' if u and v and cu==cv else 'composition-changed' if u and v else 'observed-addition' if v else 'observed-removal'
         if status == 'retained':
             # Each side's directed pair and projection recover the original evidence.
             rows.append(dict(status=status, before=dict(files=[u['source'], u['target']]),
-                             after=dict(files=[v['source'], v['target']])))
+                             after=dict(files=[v['source'], v['target']]),
+                             **({'limitations':sorted(boundary)} if boundary else {})))
             continue
-        flags=[]
+        flags=list(boundary)
         if compat['global_coverage_warning']:
             flags.append('global coverage changed')
         elif u and any(count > cv[key] and (fm.get(u['source']), cm[key[2]], key[0]) in unresolved
@@ -283,7 +323,7 @@ def compare(before,after,*,lens=None,contexts=None,kinds=None,files=(),community
     scoped=[r for r in inv if (r['before'] and r['before']['id'] in ma) or (r['after'] and r['after']['id'] in mb)]
     semantic=bool(selected)
     require(not rediscover or before_analysis is not None,'Rediscovery requires baseline analysis')
-    pairs=pair_changes(a,b,ga,gb,fm,selected,compat,unresolved,ma,mb,sides) if semantic else []
+    pairs=pair_changes(a,b,ga,gb,fm,selected,compat,unresolved,ma,mb,sides,all_contexts=cm) if semantic else []
     em,eamb=entities_correspond(a,b,fm,selected)
     entity=entity_changes(a,b,em,selected,params,ma,mb,sides) if semantic else None
     def measure(ix,ev,m):

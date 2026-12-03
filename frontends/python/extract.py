@@ -302,7 +302,7 @@ class Observations:
         from project import sha
         counts = Counter(r['resolution'] for r in self.relationships.values())
         return dict(schema=3, producers={'python':{'version':'0.1.0','compatibility':{
-            **versions, 'normalizer':sha((HERE/'extract.py').read_bytes()),
+            **versions, 'boundary_facts':{'process.script':1}, 'normalizer':sha((HERE/'extract.py').read_bytes()),
             'discovery':sha((HERE/'project.py').read_bytes())}}},
             selection=self.config, status='degraded_static' if self.omitted or self.diagnostics else 'partial_static',
             limitations=self.limitations, coverage={'resolution_unresolved':counts['unresolved'],
@@ -492,7 +492,8 @@ class Operations(ast.NodeVisitor):
         fact={'mechanism':'process.script','selector':None,'binding':None}
         # Retain the attempt for dynamic or unsupported forms, but never create
         # a concrete destination from them.
-        if any(k.arg in (None,'shell','executable') for k in node.keywords):
+        if any(k.arg in (None,'executable') or (k.arg=='shell' and
+                   not (isinstance(k.value,ast.Constant) and k.value.value is False)) for k in node.keywords):
             return fact,self.source.span(node)
         if not node.args or not isinstance(node.args[0],(ast.List,ast.Tuple)):
             return fact,self.source.span(node)
@@ -509,6 +510,15 @@ class Operations(ast.NodeVisitor):
         if not hasattr(self,'process_tree'):
             self.process_tree=self.source.parse_tree()
         script=self.script_path(argv[1])
+        # A relative literal is only a repository path with an explicit,
+        # source-anchored working directory; never assume the launcher's cwd.
+        arg=argv[1]
+        if script is None and isinstance(arg,ast.Constant) and isinstance(arg.value,str):
+            value=arg.value.removeprefix('./')
+            if value and not any(p in ('','.','..') for p in value.split('/')) and '\\' not in value and ':' not in value:
+                cwd=next((k.value for k in node.keywords if k.arg=='cwd'),None)
+                if cwd is not None and (base:=self.script_path(cwd)) is not None:
+                    script=base/value
         fact['binding']=interpreter
         if script is not None and script.is_relative_to(self.obs.root):
             fact['selector']='workspace/'+script.relative_to(self.obs.root).as_posix()

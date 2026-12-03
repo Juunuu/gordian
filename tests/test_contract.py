@@ -77,6 +77,7 @@ class Contract(unittest.TestCase):
     def test_frontend_free_pipeline(self):
         core=self.root/'core';core.mkdir()
         for p in ROOT.glob('*.py'):shutil.copyfile(p,core/p.name)
+        shutil.copytree(ROOT/'boundaries',core/'boundaries',ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copyfile(ROOT/'gordian',core/'gordian')
         self.assertFalse((core/'frontends').exists())
         env=dict(os.environ,PATH=str(self.root/'no-programs'))

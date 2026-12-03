@@ -1,7 +1,6 @@
 """Enrich a composed observation using only verified, captured evidence."""
 from collections import Counter
-from pathlib import PurePosixPath
-from snapshot import digest, load_bundle, verify_snapshot, write_json
+from snapshot import digest, site_file
 
 from . import tauri, subprocess
 
@@ -56,25 +55,25 @@ def resolve(snapshot, paths):
     """Return enriched canonical facts; leave original producer bundles unchanged."""
     if 'boundary_resolution' in snapshot or len(snapshot['producers']) < 2:
         return snapshot
+    resolvers = [r for r in (tauri, subprocess) if r.applicable(snapshot['producers'])]
+    if not resolvers:
+        return snapshot
     observation = Observation(snapshot, paths)
     reports, additions = {}, {}
-    for resolver in (tauri, subprocess):
-        if not resolver.applicable(snapshot['producers']):
-            continue
+    for resolver in resolvers:
         records = resolver.resolve(observation)
         counts = Counter()
         for origin, fact, target, target_site, evidence in records:
-            meta = dict(evidence.pop('metadata', {}), resolver=resolver.NAME,
+            meta = dict(evidence.pop('metadata', {}), boundary_resolver=resolver.NAME,
                         selector=fact.get('selector'), binding=fact.get('binding'))
             references = evidence.setdefault('references', {})
             locations = evidence.setdefault('locations', {})
             if origin['target']:
-                references['origin_api'] = reference('entities', origin['target'])
+                references['origin_declaration'] = reference('entities', origin['target'])
             locations.update(origin['evidence'].get('locations', {}))
             if target:
                 dest = observation.literal(observation.entities[target]['source'])
                 # The entity's own attribution is authoritative.
-                from snapshot import site_file
                 to_file = site_file(observation.entities[target]['source'])
             else:
                 dest = target_site
@@ -92,8 +91,6 @@ def resolve(snapshot, paths):
             producers=sorted(resolver.PRODUCERS & snapshot['producers'].keys()),
             coverage=dict(considered=sum(counts.values()), contract=counts['contract'],
                           indirect=counts['indirect'], unresolved=counts['unresolved']))
-    if not reports:
-        return snapshot
     relationships = sorted([*snapshot['relationships'], *additions.values()], key=lambda r:r['id'])
     referenced = {r['to_file'] for r in additions.values() if r['to_file']}
     counts = Counter(r['resolution'] for r in relationships)
@@ -109,10 +106,3 @@ def resolve(snapshot, paths):
                     'Tauri resolves direct same-module commands in conventional src-tauri applications; injected invoke defaults are conditional contracts.',
                     'Subprocess resolution covers explicit captured script paths, not executable lookup, shell commands or dynamic argument construction.'}))
 
-
-def resolve_bundle(bundle):
-    snapshot, paths = load_bundle(bundle)
-    enriched = resolve(snapshot, paths)
-    if enriched is not snapshot:
-        verify_snapshot(enriched)
-        write_json(bundle/'snapshot.json', enriched)
