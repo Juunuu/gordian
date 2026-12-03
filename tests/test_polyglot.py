@@ -111,6 +111,34 @@ class Polyglot(unittest.TestCase):
         self.assertIn('cli',inputs)
         self.assertNotIn('target/Cargo.toml',inputs)
 
+    def test_discovery_detached_cargo_members(self):
+        root=self.root/'repo';root.mkdir()
+        manifests={
+            'detached/package': '[package]\nname="detached"\nedition.workspace=true\n',
+            'detached/dependency': '[package]\nname="dependency"\nversion="0.1.0"\n[dependencies]\nserde.workspace=true\n',
+            'detached/build': '[package]\nname="build"\nversion="0.1.0"\n[build-dependencies]\ncc.workspace=true\n',
+            'detached/target': '[package]\nname="target"\nversion="0.1.0"\n[target.\'cfg(unix)\'.dev-dependencies]\nlibc.workspace=true\n',
+            'detached/lints': '[package]\nname="lints"\nversion="0.1.0"\n[lints]\nworkspace=true\n',
+            'standalone': '[package]\nname="standalone"\nversion="0.1.0"\n[package.metadata]\nworkspace=true\n',
+            'workspace': '[workspace]\nmembers=["member"]\nexclude=["excluded", "detached"]\n[workspace.package]\nedition="2024"\n',
+            'workspace/member': '[package]\nname="member"\nversion="0.1.0"\nedition.workspace=true\n',
+            'workspace/excluded': '[package]\nname="excluded"\nversion="0.1.0"\n',
+            'workspace/detached': '[package]\nname="detached"\nversion="0.1.0"\nedition.workspace=true\n',
+        }
+        for directory,manifest in manifests.items():
+            path=root/directory/'Cargo.toml'
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text(manifest)
+        plan,inputs=capture.discover(root)
+        self.assertEqual({scope.relative_to(root).as_posix() for name,scope,_,_ in plan if name=='rust'},
+                         {'standalone','workspace','workspace/excluded'})
+        self.assertTrue(all(directory+'/Cargo.toml' in inputs for directory in manifests))
+        # A declared but missing workspace is still an explicit configuration error.
+        (root/'detached/package/Cargo.toml').write_text(
+            '[package]\nname="detached"\nworkspace="../missing"\n')
+        with self.assertRaises(MapError):
+            capture.discover(root)
+
     def test_failed_or_changed_capture_never_publishes(self):
         root=self.root/'repo';root.mkdir()
         for name in ('a','b'):
