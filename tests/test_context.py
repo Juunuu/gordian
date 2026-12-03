@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 from test_analysis import fixture, CLI
-from capture import MapError
+from common import MapError
 from evidence import Evidence
 from context import context, resolve, render, source_entries
 from graph import project
@@ -67,6 +67,7 @@ class Context(unittest.TestCase):
         with self.assertRaises(MapError):resolve(e,files=['missing.rs'])
         # Qualified names work when unambiguous; keep the true canonical ID.
         definition={k:v for k,v in symbol.items() if k!='id'};definition['name']='unique_symbol'
+        definition['qualified']='a::unique_symbol'
         unique=dict(id=digest(definition),**definition);self.s['entities'].append(unique);verify_snapshot(self.s)
         self.assertEqual(resolve(self.ev(),files=['a.rs'],symbol='a::unique_symbol')['entity'],unique)
 
@@ -159,18 +160,16 @@ class Context(unittest.TestCase):
 
     def test_roles_and_directed_vault(self):
         e=self.ev();f=e.files[self.i['a']];self.assertEqual(classify(f,e.contexts),{'implementation':['captured-target']}) # both lib contexts, one cfg(test)
-        def fake(path,contexts):return dict(path=path,active_contexts=contexts)
-        test=dict(id='t',root='workspace/tests/integration.rs',target_kind=['test'],member=True,test=True)
-        contexts=dict(e.contexts,t=test)
-        self.assertEqual(classify(fake(test['root'],['t']),contexts),{'integration-test':['captured-target']})
-        self.assertEqual(classify(fake('workspace/tests/common/mod.rs',['t']),contexts),{'test-support':['captured-target']})
-        self.assertEqual(classify(fake('workspace/tests/inactive.rs',[]),contexts),{'integration-test':['path-probable']})
-        self.assertEqual(set(classify(fake('workspace/src/lib.rs',[self.cx,'t']),contexts)),{'implementation','test-support'})
-        self.assertEqual(classify(fake('workspace/odd.rs',[]),contexts),{'unknown':['insufficient-evidence']})
+        def fake(path,roles=None):return dict(path=path,active_contexts=[],roles=roles or {})
+        self.assertEqual(classify(fake('workspace/tests/integration.rs',{'integration-test':['captured-target']}),{}),{'integration-test':['captured-target']})
+        self.assertEqual(classify(fake('workspace/tests/common/mod.rs',{'test-support':['captured-target']}),{}),{'test-support':['captured-target']})
+        self.assertEqual(classify(fake('workspace/tests/inactive.rs'),{}),{'integration-test':['path-probable']})
+        self.assertEqual(set(classify(fake('workspace/src/lib.rs',{'implementation':['captured-target'],'test-support':['captured-target']}),{})),{'implementation','test-support'})
+        self.assertEqual(classify(fake('workspace/odd.rs'),{}),{'unknown':['insufficient-evidence']})
         # A verified import-only relationship makes e isolated in Behaviour, active in Combined.
         owner=next(x['id'] for x in e.entities.values() if x['name']=='e' and x['context']==self.cx)
         target=next(x['id'] for x in e.entities.values() if x['name']=='b' and x['context']==self.cx)
-        row=dict(kind='import',context=self.cx,owner=owner,target=target,site=dict(file=self.i['e'],bytes=[1,2]),target_site=None,from_file=self.i['e'],to_file=self.i['b'],resolution='resolved',evidence={})
+        row=dict(kind='import',facets=['api'],context=self.cx,owner=owner,target=target,site=dict(file=self.i['e'],bytes=[1,2]),target_site=None,from_file=self.i['e'],to_file=self.i['b'],resolution='resolved',evidence={})
         self.s['relationships'].append(dict(id=digest(row),**row));verify_snapshot(self.s)
         g=project(self.s,'behaviour');self.assertEqual(g['nodes'][self.i['e']]['status'],'isolated')
         a=analyse(self.s,g,self.paths);out=self.root/'vault';notes=write_vault(out,self.s,g,self.paths,a)

@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from capture import assemble, reconcile, MapError, HOST
+from frontends.rust.capture import assemble, reconcile, MapError, HOST
 from rustc_capture import is_compilation
-from snapshot import Snapshot, verify_snapshot, write_json
+from frontends.rust.normalize import RustSnapshot
+from snapshot import verify_snapshot, write_json
 from graph import project
 from vault import write_vault
 
@@ -66,7 +67,7 @@ class Pipeline(unittest.TestCase):
                    {'kind':'relation','owner':self.owner,'site':{'file':str(self.lib),'bytes':[24,38]},'fact':{'relation':'call','resolution':'function_pointer','target':None}},
                    {'kind':'reference','context':self.m,'site':{'file':str(self.lib),'bytes':[24,30]},'role':'reference','target':self.dest}]
     def snap(self,rows=None,units=None):
-        s=Snapshot(self.root,self.metadata,[self.u] if units is None else units,[],wire(self.rows if rows is None else rows),{})
+        s=RustSnapshot(self.root,self.metadata,[self.u] if units is None else units,[],wire(self.rows if rows is None else rows),{})
         return s,s.convert()
     def test_graph_and_vault(self):
         s,d=self.snap();verify_snapshot(d);g=project(d)
@@ -125,7 +126,7 @@ class Pipeline(unittest.TestCase):
         f=next(f for f in d['files'] if f['path'].endswith('socket.rs'))
         self.assertTrue(f['referenced']);self.assertTrue(f['inventoried']);self.assertFalse(f['active_contexts'])
     def test_truncated_stream(self):
-        with self.assertRaises(MapError):Snapshot(self.root,self.metadata,[self.u],[],wire(self.rows)[:-1],{})
+        with self.assertRaises(MapError):RustSnapshot(self.root,self.metadata,[self.u],[],wire(self.rows)[:-1],{})
     def test_export_and_verify_without_engine(self):
         converter,s=self.snap();g=project(s)
         bundle=Path(self.temp.name)/'bundle';bundle.mkdir();(bundle/'sources').mkdir()

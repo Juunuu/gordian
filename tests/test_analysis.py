@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from capture import MapError
+from common import MapError
 from graph import project
 from analysis import analyse, measurements, partition_levels, validate_analysis, community_id
 from snapshot import digest, fingerprint, verify_snapshot, write_json
@@ -22,36 +22,36 @@ CLI = Path(__file__).resolve().parents[1]/'gordian'
 
 
 def fixture(directory):
-    """Construct a schema-2 fixture with independent, explicitly prescribed evidence.
+    """Construct a schema-3 fixture with independent, explicitly prescribed evidence.
 
     Two compilation contexts, one cross-crate dependency, a reciprocal pair,
     repeated calls, an inactive file, a referenced-only destination, an origin-only
     file, an active isolate and a non-workspace destination. Not HIR output.
     """
     directory.mkdir(); sources=directory/'sources'; sources.mkdir()
-    s=dict(schema=2, engine_revision='fixture', selection={}, status='partial_static', limitations=[],
+    s=dict(schema=3, producers={'fixture':{'compatibility':{'engine':'fixture'}}}, selection={}, status='partial_static', limitations=[],
            omitted_units=[], coverage={}, diagnostics={}, file_coverage=[], diagnostic_sites=[],
            contexts=[], modules=[], files=[], entities=[], relationships=[])
     def row(table, **values):
         r=dict(id=digest(values), **values);s[table].append(r);return r['id']
-    cx=row('contexts', package='alpha', root='workspace/alpha/a.rs', target_name='alpha', target_kind=['lib'], member=True,test=False,deps=[])
-    cy=row('contexts', package='beta', root='workspace/beta/c.rs', target_name='beta', target_kind=['lib'], member=True,test=True,deps=[])
+    cx=row('contexts', producer='fixture',label='Alpha',package='alpha',root='workspace/alpha/a.rs',member=True,anchor={'name':'alpha'},configuration={},deps=[])
+    cy=row('contexts', producer='fixture',label='Beta',package='beta',root='workspace/beta/c.rs',member=True,anchor={'name':'beta'},configuration={},deps=[])
     ids={}; paths={}; entities={}; modules={}
     for name, active in [('a',[cx,cy]),('b',[cx]),('c',[cy]),('d',[cy]),('e',[cx]),('f',[]),('g',[]),('o',[]),('x',[cy])]:
         workspace=name!='x'; prefix=('workspace/alpha' if name in 'abefgo' else 'workspace/beta') if workspace else 'dependency/external'
         logical=f'{prefix}/{name}.rs';i=ids[name]=digest(logical)
         # 2 physical lines, with a literal wiki-looking sequence in code.
         data=b'// [[not-a-real-link]]\nfn f() {}'
-        s['files'].append(dict(id=i,path=logical,workspace=workspace,generated=False,available=True,
+        s['files'].append(dict(id=i,path=logical,workspace=workspace,generated=False,available=True,language='rust',encoding='utf-8',scope='workspace' if workspace else 'external',roles={'implementation':['captured-target']} if active else {},
             sha256=hashlib.sha256(data).hexdigest() if workspace else None,bytes=len(data) if workspace else None,
             inventoried=workspace,active_contexts=sorted(active),referenced=False))
         if workspace:
             paths[i]=sources/i;paths[i].write_bytes(data)
         for ctx in (cx,cy):
             module=modules[name,ctx]=row('modules', context=ctx,path=[name],source={'file':i,'bytes':[0,1]})
-            entities[name,ctx]=row('entities',module=module,context=ctx,kind='function',name=name,source={'file':i,'bytes':[0,1]})
+            entities[name,ctx]=row('entities',module=module,context=ctx,kind='function',name=name,qualified=name+'::'+name,source={'file':i,'bytes':[0,1]})
     def edge(a,b,ctx,kind,at=1,dest_context=None,resolution='resolved'):
-        return row('relationships',kind=kind,context=ctx,owner=entities[a,ctx],target=entities[b,dest_context or ctx] if b else None,
+        return row('relationships',kind=kind,facets={'call':['behaviour'],'method':['behaviour'],'type':['structure'],'import':['api']}[kind],context=ctx,owner=entities[a,ctx],target=entities[b,dest_context or ctx] if b else None,
             site={'file':ids[a],'bytes':[at,at+1]},target_site=None,from_file=ids[a],to_file=ids[b] if b else None,resolution=resolution,evidence={})
     ev={}
     for name,args in [('call1',('a','b',cx,'call')),('call2',('a','b',cx,'call',2)),('type',('a','b',cy,'type')),
@@ -62,8 +62,8 @@ def fixture(directory):
     ev['unresolved']=edge('a',None,cx,'call',resolution='unresolved')
     for f in s['files']:
         f['referenced']=any(r['to_file']==f['id'] for r in s['relationships'])
-    s['file_coverage']=[dict(module=modules['a',cx],context=cx,site={'file':ids['a'],'bytes':[0,1]},considered=7,unresolved=2,other_diagnostics=0,macro_errors=0),
-                        dict(module=modules['a',cy],context=cy,site={'file':ids['a'],'bytes':[0,1]},considered=3,unresolved=1,other_diagnostics=0,macro_errors=1)]
+    s['file_coverage']=[dict(module=modules['a',cx],context=cx,site={'file':ids['a'],'bytes':[0,1]},considered=7,unresolved=2,diagnostic_count=0,other_diagnostics=0,macro_errors=0),
+                        dict(module=modules['a',cy],context=cy,site={'file':ids['a'],'bytes':[0,1]},considered=3,unresolved=1,diagnostic_count=1,other_diagnostics=0,macro_errors=1)]
     for table in ('contexts','modules','files','entities','relationships'):s[table].sort(key=lambda r:r['id'])
     verify_snapshot(s);write_json(directory/'snapshot.json',s)
     return s,paths,ids,cx,cy,ev

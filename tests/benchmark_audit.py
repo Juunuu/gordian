@@ -18,25 +18,25 @@ from vault import write_vault
 
 def make_bundle(root, groups=20, per_group=25):
     root.mkdir(); (root/'sources').mkdir()
-    s=dict(schema=2,engine_revision='synthetic-benchmark',selection={},status='partial_static',limitations=['Synthetic graph; no HIR evidence.'],omitted_units=[],coverage={},diagnostics={},file_coverage=[],diagnostic_sites=[],contexts=[],modules=[],files=[],entities=[],relationships=[])
+    s=dict(schema=3,producers={'fixture':{'compatibility':{'engine':'benchmark'}}},selection={},status='partial_static',limitations=['Synthetic graph; no HIR evidence.'],omitted_units=[],coverage={},diagnostics={},file_coverage=[],diagnostic_sites=[],contexts=[],modules=[],files=[],entities=[],relationships=[])
     def row(table,**fields):
         i=digest(fields);s[table].append(dict(id=i,**fields));return i
-    ctx=row('contexts',package='example',root='workspace/src/lib.rs',target_name='example',target_kind=['lib'],member=True,test=False,deps=[])
+    ctx=row('contexts',producer='fixture',label='Example',package='example',root='workspace/src/lib.rs',member=True,anchor={'name':'example'},configuration={},deps=[])
     data=b'// synthetic line\n'*80; checksum=hashlib.sha256(data).hexdigest()
     ids=[]; entities=[]
     for k in range(groups*per_group):
         path=f'workspace/src/group_{k//per_group}/file_{k%per_group}.rs';i=digest(path);ids.append(i)
         (root/'sources'/i).write_bytes(data)
-        s['files'].append(dict(id=i,path=path,workspace=True,available=True,generated=False,sha256=checksum,bytes=len(data),inventoried=True,active_contexts=[ctx],referenced=True))
+        s['files'].append(dict(id=i,path=path,workspace=True,available=True,generated=False,language='rust',encoding='utf-8',scope='workspace',roles={'implementation':['fixture']},sha256=checksum,bytes=len(data),inventoried=True,active_contexts=[ctx],referenced=True))
         site=dict(file=i,bytes=[0,1]);m=row('modules',context=ctx,path=[f'group_{k//per_group}',f'file_{k%per_group}'],source=site)
-        entities.append(row('entities',module=m,context=ctx,kind='function',name='synthetic',source=site))
+        entities.append(row('entities',module=m,context=ctx,kind='function',name='synthetic',qualified='synthetic',source=site))
     for k,a in enumerate(ids):
         group,offset=divmod(k,per_group)
         targets={group*per_group+(offset+d)%per_group for d in (-2,-1,1,2,5)}
         if offset%5==0: targets.add(((group+1)%groups)*per_group+offset)
         for j in sorted(targets):
             for n,kind in enumerate(('call','call','type','import')):
-                row('relationships',kind=kind,context=ctx,owner=entities[k],target=entities[j],site=dict(file=a,bytes=[n,n+1]),target_site=None,from_file=a,to_file=ids[j],resolution='resolved',evidence={})
+                row('relationships',kind=kind,facets={'call':['behaviour'],'type':['structure'],'import':['api']}[kind],context=ctx,owner=entities[k],target=entities[j],site=dict(file=a,bytes=[n,n+1]),target_site=None,from_file=a,to_file=ids[j],resolution='resolved',evidence={})
     verify_snapshot(s);write_json(root/'snapshot.json',s)
 
 

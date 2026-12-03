@@ -12,7 +12,7 @@ from analysis import analyse
 from audit import discover, validate_audit
 from naming import composition, island_display
 from snapshot import digest, verify_snapshot, write_json
-from capture import MapError
+from common import MapError
 
 
 def mixed_fixture(bundle):
@@ -23,13 +23,13 @@ def mixed_fixture(bundle):
     def row(table,**fields):
         ident=digest(fields);s[table].append(dict(id=ident,**fields));return ident
     ext='sysroot/core/src/option.rs';ext_id=digest(ext)
-    c=row('contexts',root='sysroot/core/src/lib.rs',model='upstream-sysroot',member=False,cfg=[])
-    s['files'].append(dict(id=ext_id,path=ext,workspace=False,available=False,generated=False,sha256=None,bytes=None,inventoried=False,active_contexts=[c],referenced=True))
+    c=row('contexts',producer='fixture',label='Runtime',root='sysroot/core/src/lib.rs',package='runtime',member=False,anchor={'name':'runtime'},configuration={},deps=[])
+    s['files'].append(dict(id=ext_id,path=ext,workspace=False,available=False,generated=False,language='rust',encoding='utf-8',scope='runtime',roles={},sha256=None,bytes=None,inventoried=False,active_contexts=[c],referenced=True))
     module=row('modules',context=c,path=['option'],source=dict(file=ext_id,bytes=[0,1]))
-    target=row('entities',context=c,module=module,kind='enum',name='Option',source=dict(file=ext_id,bytes=[0,1]))
+    target=row('entities',context=c,module=module,kind='enum',name='Option',qualified='Option',source=dict(file=ext_id,bytes=[0,1]))
     owner=next(e['id'] for e in s['entities'] if e['source']['file']==a and e['context']==cx)
     for n in range(100):
-        row('relationships',kind='reference',context=cx,owner=owner,target=target,site=dict(file=a,bytes=[n*8,n*8+1]),target_site=None,from_file=a,to_file=ext_id,resolution='resolved',evidence={})
+        row('relationships',kind='reference',facets=[],context=cx,owner=owner,target=target,site=dict(file=a,bytes=[n*8,n*8+1]),target_site=None,from_file=a,to_file=ext_id,resolution='resolved',evidence={})
     verify_snapshot(s);write_json(bundle/'snapshot.json',s)
     return s,paths,ids,cx,cy
 
@@ -45,7 +45,7 @@ class Economy(unittest.TestCase):
 
     def test_workspace_first_and_exact_filters(self):
         r=self.query(detail='evidence',budget=16384)
-        self.assertEqual(r['metadata']['categories'],{'workspace':5,'internal':1,'external':1,'sysroot':100,'other':1})
+        self.assertEqual(r['metadata']['categories'],{'workspace':5,'internal':1,'external':1,'runtime':100,'other':1})
         self.assertEqual(r['metadata']['policy_deferred_records'],103)
         entries=r['entries'];pairs=[e for e in entries if e['type']=='dependency'];groups=[e for e in entries if e['type']=='evidence']
         self.assertEqual(len(pairs),3);self.assertEqual(sum(e['records'] for e in groups),5)
@@ -55,7 +55,7 @@ class Economy(unittest.TestCase):
         self.assertEqual(r['summary']['presented_records'],108)
         self.assertEqual(r['summary']['detailed_records'],5)
         self.assertEqual(r['summary']['aggregated_records'],103)
-        sysroot=self.query(detail='evidence',evidence_scope='sysroot',budget=8192)
+        sysroot=self.query(detail='evidence',evidence_scope='runtime',budget=8192)
         self.assertEqual(sysroot['summary']['matched_records'],100)
         self.assertEqual(sysroot['summary']['detailed_records'],100)
         self.assertEqual(sysroot['metadata']['workspace_pairs'],dict(incoming=0,outgoing=0,internal=0))
@@ -71,7 +71,7 @@ class Economy(unittest.TestCase):
         report=json.loads(text.decode().split('Summary: ')[-1]);self.assertEqual(report['presented_pairs'],3)
         self.assertEqual(report['omitted_pairs'],0)
         self.assertEqual(report['detailed_records'],0)
-        self.assertIn(b'workspace 5',text);self.assertIn(b'sysroot 100',text)
+        self.assertIn(b'workspace 5',text);self.assertIn(b'runtime 100',text)
         for budget in (1024,2048,4096):
             try:out=context(self.ev,self.q,{'lens':'behaviour'},detail='evidence',budget=budget)
             except MapError:continue
@@ -83,7 +83,7 @@ class Economy(unittest.TestCase):
         q=resolve(self.ev,symbol=owner['id'])
         r=json.loads(context(self.ev,q,{},detail='evidence',format='json',budget=16384))
         self.assertEqual(r['summary']['matched_records'],107);self.assertEqual(r['summary']['detailed_records'],107)
-        self.assertTrue(any(e.get('category')=='sysroot' for e in r['entries']))
+        self.assertTrue(any(e.get('category')=='runtime' for e in r['entries']))
         self.assertEqual(r['metadata']['policy_deferred_records'],0)
 
     def test_island_inventory_and_naming(self):

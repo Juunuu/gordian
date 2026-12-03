@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 from test_analysis import fixture, CLI
-from capture import MapError
+from common import MapError
 from graph import project
 from analysis import analyse, measurements, community_id, validate_analysis
 from audit import discover, topology, validate_audit, grow

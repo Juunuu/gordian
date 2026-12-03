@@ -67,7 +67,7 @@ class Comparison(unittest.TestCase):
         self.b['relationships'].append(dict(id=digest(fields),**fields));res=self.result(files=['b.rs'])
         self.assertEqual(res['scope_inventory_counts'],{'unchanged':1});self.assertEqual(sum(p['status']=='observed-addition' for p in res['dependencies']),1)
     def test_context_config_exclusion(self):
-        new=rekey(self.b,'contexts',self.cx,cfg=['feature="new"']);r=self.result()
+        new=rekey(self.b,'contexts',self.cx,configuration={'feature':'new'});r=self.result()
         self.assertEqual(r['compatibility']['status'],'partial');self.assertEqual(r['compared_projection'][0]['contexts'],[self.cy]);self.assertIn(new,r['compatibility']['excluded_after'])
         self.assertFalse(any(p['status']!='retained' for p in r['dependencies']))
     def test_context_dependency_change(self):
@@ -75,7 +75,7 @@ class Comparison(unittest.TestCase):
         self.assertIn(new,r['compared_projection'][1]['contexts']);self.assertTrue(any(p['dependency_changed'] for p in r['context_correspondence']['pairs']))
         self.assertTrue(all(p['status']=='retained' for p in r['dependencies']))
     def test_target_incompatible(self):
-        self.b['selection']['target']='other';r=self.result();self.assertEqual(r['compatibility']['status'],'incompatible');self.assertEqual(r['dependencies'],[]);self.assertNotIn('internal_directed',r['measurements']['after'])
+        self.b['producers']['fixture']['compatibility']['engine']='other';r=self.result();self.assertEqual(r['compatibility']['status'],'incompatible');self.assertEqual(r['dependencies'],[]);self.assertNotIn('internal_directed',r['measurements']['after'])
     def test_coverage_degrades(self):
         self.drop('reverse');self.b['diagnostics']['parse_diagnostic']=1;r=self.result()
         self.assertTrue(r['compatibility']['coverage_warning']);self.assertIn('no-longer-observed',[p['status'] for p in r['dependencies']])
@@ -149,7 +149,7 @@ class Comparison(unittest.TestCase):
         if au['seams']:
             r=self.result(before_analysis=an,before_audit=au,seam=au['seams'][0]['id']);self.assertEqual(r['seam_evolution']['before'],r['seam_evolution']['after'])
     def test_wrong_artifact(self):
-        from capture import MapError
+        from common import MapError
         an=analyse(self.a,project(self.a),self.ap);self.drop('reverse')
         with self.assertRaises(MapError):self.result(before_analysis=an,after_analysis=an)
     def test_budget_cli_and_vault(self):
@@ -157,7 +157,7 @@ class Comparison(unittest.TestCase):
         for fmt in ('markdown','json'):
             data=briefing(r,before,after,format=fmt,budget=2048);self.assertLessEqual(len(data),2048)
             if fmt=='json':self.assertEqual(json.loads(data)['summary']['presented_pairs'],1)
-        from capture import MapError
+        from common import MapError
         with self.assertRaises(MapError):briefing(r,before,after,budget=12)
         cmd=[str(CLI),'compare',str(self.root/'a'),str(self.root/'b')]
         out=self.root/'complete.json';vault=self.root/'vault'
@@ -191,4 +191,4 @@ class Comparison(unittest.TestCase):
         self.bundles();script='import sys,runpy;sys.modules["networkx"]=None;sys.argv='+repr([str(CLI),'compare',str(self.root/'a'),str(self.root/'b')])+';runpy.run_path('+repr(str(CLI))+',run_name="__main__")'
         import sys
         subprocess.run([sys.executable,'-c',script],check=True,capture_output=True)
-        self.b['schema']=3;self.bundles();p=subprocess.run([str(CLI),'compare',str(self.root/'a'),str(self.root/'b')],capture_output=True);self.assertNotEqual(p.returncode,0);self.assertIn(b'Unsupported snapshot schema',p.stderr)
+        self.b['schema']=2;self.bundles();p=subprocess.run([str(CLI),'compare',str(self.root/'a'),str(self.root/'b')],capture_output=True);self.assertNotEqual(p.returncode,0);self.assertIn(b'Unsupported snapshot schema',p.stderr)
