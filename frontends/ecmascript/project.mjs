@@ -24,7 +24,7 @@ export const id = value => hash(canonical(value));
 export const slash = p => p.split(path.sep).join('/');
 export const source = p => /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(p);
 export const declaration = p => /\.d\.[cm]?ts$/i.test(p);
-const ignored = new Set(['.git','node_modules','vendor','vendors','dist','build','out','coverage','target','.build','.cache','.next','.nuxt','.turbo','.venv','.obsidian']);
+const ignored = new Set(['.git','node_modules','vendor','vendors','dist','build','out','coverage','target','.build','.cache','.next','.nuxt','.turbo','.venv','.obsidian','venv','virtualenv','site-packages','dist-packages','__pycache__']);
 const decoder = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const compilerLib = path.dirname(fileURLToPath(import.meta.resolve('typescript')));
 export function inside(root,p) {
@@ -77,7 +77,7 @@ export function discover(root) {
         function visit(dir) {
             for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>cpCompare(a.name,b.name))) {
                 const p=path.join(dir,e.name);
-                if(e.isDirectory() && !ignored.has(e.name) && !excluded.has(p)) visit(p);
+                if(e.isDirectory() && !ignored.has(e.name) && !excluded.has(p) && !fs.existsSync(path.join(p,'pyvenv.cfg'))) visit(p);
                 else if(e.isFile() && (source(p)||['package.json','tsconfig.json','jsconfig.json'].includes(e.name))) result.push(p);
             }
         }

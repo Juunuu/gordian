@@ -1,5 +1,4 @@
 """Locate Cargo workspace roots without invoking Cargo or workspace code."""
-from pathlib import Path
 import tomllib
 
 from common import require

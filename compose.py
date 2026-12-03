@@ -55,8 +55,10 @@ def compose_bundles(bundles, output):
         require('captures' not in descriptor, 'Compose original producer bundles, not composed bundles')
         require(producers.setdefault(name, descriptor) == descriptor,
                 'Conflicting producer descriptors: '+name)
-        reports.setdefault(name, {})[key] = {k:snapshot[k] for k in
-            ('selection','status','coverage','diagnostics','omitted_units','limitations')}
+        report = {k:snapshot[k] for k in
+                  ('selection','status','coverage','diagnostics','limitations')}
+        report['omitted_units'] = sorted(snapshot['omitted_units'],key=canonical)
+        reports.setdefault(name, {})[key] = report
         selections[key] = snapshot['selection']
         degraded |= snapshot['status'] == 'degraded_static'
         limitations.update(f'{key}: {line}' for line in snapshot['limitations'])
@@ -68,7 +70,7 @@ def compose_bundles(bundles, output):
             for row in snapshot[table]:
                 i = row['id']
                 if i not in rows:
-                    rows[i] = row
+                    rows[i] = dict(row,active_contexts=sorted(row['active_contexts'])) if table=='files' else row
                 elif table == 'files':
                     rows[i] = merge_file(rows[i], row)
                 else:

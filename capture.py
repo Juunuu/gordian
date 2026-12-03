@@ -9,9 +9,7 @@ import tempfile
 
 from common import require
 from compose import compose_bundles
-from graph import project
 from snapshot import load_bundle
-from vault import write_vault
 
 HERE = Path(__file__).resolve().parent
 # This is only a discovery walk; actual source ownership, exclusions, semantic
@@ -89,6 +87,8 @@ def frontend_options(values):
 
 
 def publish(bundle, output):
+    from graph import project
+    from vault import write_vault
     snapshot, paths = load_bundle(bundle)
     graph = project(snapshot)
     write_vault(bundle/'vault', snapshot, graph, paths)

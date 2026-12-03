@@ -72,7 +72,7 @@ export function palette(o: Overview, level: number): Map<string, { hue: number; 
     const groups = [...(o.levels[level] ?? [])].filter(g => g.members.length > 1).sort((a, b) => b.members.length - a.members.length || a.id.localeCompare(b.id));
     return new Map(groups.map((g, i) => { const hue = (205 + i * 137.508) % 360; return [g.id, { hue, colour: hsl(hue, .78, .67) }]; }));
 }
-export const languageName = (language: string) => ({ rust: 'Rust', javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python' } as Record<string,string>)[language] ?? language;
+export const languageName = (language: string) => ({ rust: 'Rust', ecmascript: 'ECMAScript', javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python' } as Record<string,string>)[language] ?? language;
 export const languageColour = (language: string) => ({ rust: '#e89055', javascript: '#e0c04f', typescript: '#539bed', python: '#64b8a5' } as Record<string,string>)[language] ?? hsl(hash(language) % 360, .72, .65);
 export function roleVisible(f: FileFact, state: Pick<CutState, 'includeInactive' | 'roles' | 'languages'>) { return (state.includeInactive || f.status !== 'inactive') && (!state.languages || state.languages.has(f.language)) && Object.keys(f.roles).some(r => state.roles.has(r)); }
 export function fileSize(f: FileFact, size: CutState['size']) { return size === 'lines' && f.lines !== null ? Math.max(1.5, Math.min(6.5, 1.1 + Math.sqrt(f.lines) * .085)) : 2.3; }
