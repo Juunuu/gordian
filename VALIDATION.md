@@ -1,6 +1,33 @@
 # P6 validation status
 
-Schema 3 and the independent frontend boundary are implemented on the P6 development branch. The schema-3 Python fixtures, independent contract witness and Observatory witness are provided; execution has not yet been verified. The native Rust build, native witness captures, representative Bawi regression, resource measurements and desktop Observatory acceptance are NOT RUN. The historical results below describe earlier revisions, not the P6 branch.
+The P6 redesign is implemented on `dev/p6-language-independence`. The base revision is `d1eed8a0e15e711880f3891a5d3c1e995889ddbf`. Schema 3 intentionally replaces schema 2.
+
+## Executed acceptance
+
+| Gate | Result |
+|---|---|
+| Portable Python suite | PASS, 76/76, including the frontend-free pipeline and generic integrity/lens fixtures. |
+| Observatory model suite | PASS, 16/16. |
+| Full Observatory suite (including layout) | PASS, 18/18. |
+| Observatory production build | PASS, TypeScript check and esbuild. |
+| Native pinned Rust formatting, Clippy and release build | Started, result not yet established at handoff. |
+| Live Rust witnesses and structural repeat | Pending native build. |
+| Representative Bawi comparison and resource measurements | NOT RUN. Bawi is private and cross-repository access is not available to the branch runner. |
+| Desktop Observatory acceptance | NOT RUN. |
+
+The portable acceptance ran on `b8be05ba854aaab95183ae2182ed7be12a8c1e96` ([run 47020546000](https://github.com/Juunuu/gordian/actions/runs/47020546000)); the full Observatory and repeat Python acceptance ran on `4f8ea78c1bdbcd0ad714dd5c5bb496c325e7fb42` ([run 47021001294](https://github.com/Juunuu/gordian/actions/runs/47021001294)). The latter run also started native validation. No native equivalence or performance improvement is claimed without results.
+
+The independent fixture uses two semantic producers, unfamiliar file formats and relationship kinds, module-free entities, and cross-producer relationships. The core is copied into a location without the Rust frontend, then verification, analysis, audit, context, comparison, export and independent executable dispatch are exercised. The Observatory loads the same neutral observations. These tests establish the architectural boundary, not accuracy of future language frontends.
+
+Reproduce locally:
+```sh
+bash test.sh --python-only
+(cd obsidian && npm ci && npm test && npm run build)
+bash build.sh --validate
+bash test.sh
+```
+
+The branch-only CI workflow used to execute these checks is temporary and is removed from the final tree. The historical results below refer to previous revisions, not P6.
 
 ---
 
