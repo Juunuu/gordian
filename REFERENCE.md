@@ -2,7 +2,7 @@
 
 For installation and a guided introduction, see [README.md](README.md). This reference retains detailed command semantics, artifact contracts, compatibility notes and engineering constraints.
 
-Gordian is a deterministic, local-first architectural analysis core with independent semantic producers. Cargo observes the actual compilation units; pinned rust-analyzer HIR resolves static relationships. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
+Gordian is a deterministic, local-first architectural analysis core with independent semantic producers. Cargo observes Rust compilation units; pinned rust-analyzer HIR resolves Rust relationships. The pinned TypeScript Compiler API supplies ECMAScript observations. Gordian preserves the evidence in a portable snapshot, projects relevant dependencies, and derives architectural communities, observed seams, bounded audit islands, compact engineering context, historical architectural comparisons and native Obsidian notes. No AI, network service, database or Obsidian plugin is required.
 
 ## Install (native extraction: Linux x86-64 / WSL)
 
@@ -22,6 +22,19 @@ bash test.sh
 
 For release validation, `bash build.sh --validate` checks formatting and strict Clippy on the extractor and on the five patched upstream packages: `base-db`, `hir`, `hir-def`, `ide` and `project-model`. Dependent upstream packages participate as dependencies. The release build uses the locked pinned workspace, compiles the extractor from the staged sources and installs the resulting executable. Run `bash test.sh` for the native semantic witnesses.
 
+## ECMAScript extraction
+
+Requires Node.js 22+, Python 3.11+ and the locked TypeScript compiler (5.9.3). Install with `npm ci --ignore-scripts --prefix frontends/ecmascript`. The same Python analysis environment is used by every frontend.
+
+```bash
+./gordian extract ~/dev/bookling --frontend ecmascript --output ~/maps/bookling
+python frontends/ecmascript/extract.py ~/dev/bookling --output ~/maps/bookling-bundle
+./gordian verify ~/maps/bookling-bundle
+./gordian analyse ~/maps/bookling-bundle --lens behaviour
+```
+
+The independent executable emits a verified observation bundle without a vault; integrated extraction invokes that same executable and derives the default vault. See [frontend usage and coverage](frontends/ecmascript/README.md). Neither the schema nor the analytical pipeline requires ECMAScript-specific logic.
+
 ## Historical comparison
 
 Compare two independently verified schema-3 snapshot bundles without reading the live checkout or invoking Cargo. Ordinary comparisons do not require NetworkX. Use equivalent extraction settings where practical, retain the original bundles, and keep each capture outside the source tree.
@@ -37,7 +50,7 @@ Compare two independently verified schema-3 snapshot bundles without reading the
 - The default briefing is Markdown, 2048 UTF-8 bytes for a single file and 4096 otherwise; evidence defaults to 8192 bytes. `--format json` uses the same budget and omission accounting. `--related-file PATH` narrows evidence mode. Use complete mode with a fresh output file for the unbounded structured comparison and canonical evidence references. Complete output does not embed source. A mandatory header that cannot fit causes an explicit error.
 - `--file` is repeatable and selects **baseline** files. Fixed membership maps to corresponding candidate files; candidate-only files are visible in whole-workspace inventory, and `--related-file` can target them. Scope measurement is distinct from the complement and the entire workspace. Source sums are sums of captured bytes and lines; unavailable-file counts qualify those sums, and source deltas are withheld when unavailable members prevent comparison. Relative changes are ratios, not percentages; undefined denominators are null.
 - Matching uses same logical paths first, then uniquely equal captured hashes among unmatched non-generated workspace files. A relocation candidate is not Git rename proof. Generated paths and external dependencies are not inferred relocations. Ambiguous matches are retained rather than guessed.
-- Originating contexts are matched by exact canonical ID or unique equivalent target/package/root/configuration descriptors, ignoring dependency identity changes for that configuration comparison. Actual records are selected in corresponding contexts. Dependency changes and unmatched contexts are reported separately. Engine revision, toolchain and platform mismatches withhold semantic comparisons; source inventories remain available. Schema 2 does not record a local extractor binary identity or the full environment; capture compatibility therefore means observed configuration, not proof of semantic completeness.
+- Originating contexts are matched by exact canonical ID or unique equivalent target/package/root/configuration descriptors, ignoring dependency identity changes for that configuration comparison. Actual records are selected in corresponding contexts. Dependency changes and unmatched contexts are reported separately. Producer compatibility descriptors and context configuration govern semantic comparison; source inventories remain available when observations are incompatible. Capture compatibility means observed configuration, not proof of semantic completeness.
 - Directed file-pair and per-kind/context/resolution compositions compare actual selected relationships, not raw occurrence ID equality. Span changes alone do not create pair changes. Coverage degradation, changed membership and uncertain endpoints qualify missing observations as no longer observed. Entity groups require unique captured file/module/name/kind correspondence in matched contexts; associated-item ownership and expansion continuity are not inferred. Equal counts are not equivalence.
 
 ### Fixed versus evolving investigations
@@ -74,7 +87,7 @@ Snapshot schema 3 replaces schema 2; recapture old maps. Graph and analysis algo
 ## Workflow
 
 ```bash
-./gordian extract ~/dev/Bawi --output ~/maps/bawi --trust-workspace
+./gordian extract ~/dev/Bawi --frontend rust --output ~/maps/bawi --trust-workspace
 ./gordian verify ~/maps/bawi
 ./gordian contexts ~/maps/bawi
 ./gordian analyse ~/maps/bawi --lens combined
@@ -253,7 +266,7 @@ Python orchestration remains small and ordinary. No caches, database, background
 
 ## Trust and semantic limits
 
-`--trust-workspace` is required because Cargo build scripts and procedural macros execute code. This is not a sandbox. Only analyse trusted code/dependencies. The private compiler trace and explicit project JSON include compiler environment values and are not published. Crashes can leave private temporary capture directories. Captured source and generated content may be sensitive.
+`--trust-workspace` is required for Rust because Cargo build scripts and procedural macros execute code. This is not a sandbox. Only analyse trusted code/dependencies. The private compiler trace and explicit project JSON include compiler environment values and are not published. Crashes can leave private temporary capture directories. Captured source and generated content may be sensitive.
 
 Native extraction is limited to Linux x86-64 and the exact selected features/packages/targets. Mixed host/target layouts, custom sysroots, unsupported compiler flags and indistinguishable normalized contexts remain unsupported. Metadata-only proc-macro units can be disclosed as omitted. The upstream sysroot model is approximate.
 
