@@ -2,13 +2,13 @@
 
 **Cut through complexity.**
 
-Gordian maps software architecture from portable, deterministic semantic evidence. Its architectural core is language-independent; Rust is the first available semantic frontend. Explore how a codebase is connected, identify boundaries worth investigating, and understand what changes when you refactor.
+Gordian maps software architecture from portable, deterministic semantic evidence. Its architectural core is language-independent; Independent Rust and ECMAScript frontends capture Rust, JavaScript and TypeScript. Explore how a codebase is connected, identify boundaries worth investigating, and understand what changes when you refactor.
 
 It is built for developers working on complex systems and for coding agents that need useful architectural context without repeatedly reading an entire repository.
 
 Gordian runs locally. No LLM, API key, hosted service, database or Obsidian plugin is required.
 
-> **Status:** Pre-release. The Rust frontend currently supports Linux x86-64, including WSL2. Other semantic producers can provide valid bundles. The CLI and artifact formats are still evolving.
+> **Status:** Pre-release. The Rust frontend currently supports Linux x86-64, including WSL2. The ECMAScript frontend uses Node.js 22+ and the pinned TypeScript compiler without executing inspected projects. Other semantic producers can provide valid bundles. The CLI and artifact formats are still evolving.
 
 ## What can Gordian tell you?
 
@@ -24,6 +24,17 @@ These are tools for investigation, not automatic architectural verdicts. Gordian
 ## Getting started
 
 ### Installation
+
+For JavaScript and TypeScript, install Python 3.11+, Node.js 22+, npm and optionally Git. No Rust toolchain is required:
+
+```bash
+git clone https://github.com/Juunuu/gordian.git
+cd gordian
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-analysis.txt
+npm ci --ignore-scripts --prefix frontends/ecmascript
+```
 
 The Rust frontend requires a Linux x86-64 environment, Bash, Python 3.11 or newer, rustup, a C toolchain, and access to the Cargo registry for initial builds. Git is used for optional repository provenance.
 
@@ -58,11 +69,21 @@ mkdir -p ~/maps
 ./gordian verify ~/maps/my-project
 ```
 
+For JavaScript or TypeScript:
+
+```bash
+./gordian extract ~/dev/my-js-project \
+  --frontend ecmascript --output ~/maps/my-js-project
+./gordian verify ~/maps/my-js-project
+```
+
+Select the frontend explicitly; both are installed in this repository. The ECMAScript frontend reads compiler configuration and source without running project scripts or installing project dependencies. Existing dependencies improve semantic coverage.
+
 This creates a portable snapshot of the observed semantic contexts, semantic relationships, captured source and an Obsidian vault.
 
 The output location must be new and outside the inspected workspace. The Rust frontend requires a valid Cargo lockfile. For a different producer use `--frontend NAME_OR_EXECUTABLE`; the core requires no Cargo workspace.
 
-**Only capture code you trust.** Cargo build scripts and procedural macros can execute code during extraction. The trust flag is explicit consent, not a sandbox.
+**Rust capture:** only capture code you trust. Cargo build scripts and procedural macros can execute code during extraction. The trust flag is explicit consent, not a sandbox.
 
 ### 2. Explore the architecture
 
@@ -147,7 +168,7 @@ Capture a baseline before a refactor and a second snapshot afterwards using equi
 
 ```bash
 ./gordian extract ~/dev/my-project \
-  --output ~/maps/my-project-after \
+  --frontend rust --output ~/maps/my-project-after \
   --trust-workspace
 
 ./gordian compare ~/maps/my-project ~/maps/my-project-after \
@@ -176,7 +197,7 @@ flowchart TD
     G --> J
 ```
 
-The Rust frontend captures Cargo compilation units and resolves relationships through pinned rust-analyzer. It produces the same versioned [observation contract](CONTRACT.md) any other producer can supply. The core consumes only the bundle and derives graphs, communities, measurements and presentations from that evidence. Schema 3 replaces earlier snapshots; recapture maps and regenerate Observatory exports.
+The Rust frontend captures Cargo compilation units and resolves relationships through pinned rust-analyzer. The ECMAScript frontend uses the TypeScript Compiler API for configured and inferred JavaScript/TypeScript projects. It produces the same versioned [observation contract](CONTRACT.md) any other producer can supply. The core consumes only the bundle and derives graphs, communities, measurements and presentations from that evidence. Schema 3 replaces earlier snapshots; recapture maps and regenerate Observatory exports.
 
 Community detection uses a reproducible Louvain configuration over a temporary undirected projection. The authoritative file dependency graph retains direction and the originating evidence.
 
@@ -193,7 +214,7 @@ The snapshot is the semantic authority. Analysis, auditing, context retrieval, c
 
 ## Current limitations
 
-Gordian currently ships a Rust frontend, with native capture on Linux x86-64 / WSL2. JavaScript, TypeScript and Python frontends are not yet implemented. Extraction defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed.
+Gordian ships Rust and ECMAScript frontends. Rust native capture is supported on Linux x86-64 / WSL2 and defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed. ECMAScript uses compiler configuration or disclosed NodeNext defaults, records missing resolution and distinguishes signature contracts from runtime targets. See [ECMAScript frontend](frontends/ecmascript/README.md). Python and polyglot orchestration are not implemented.
 
 Some implicit operations, expanded references, block-local items and other static relationships are incompletely observed. Capture diagnostics and omitted compilation units qualify the results. Unsupported compiler configurations may prevent extraction.
 
