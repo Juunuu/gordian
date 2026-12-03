@@ -1,5 +1,6 @@
 """Static Python source discovery and byte positions; no project execution."""
 import ast
+from bisect import bisect_left
 import configparser
 import hashlib
 import io
@@ -95,11 +96,10 @@ def configuration(root, configs):
 
 class Source:
     """One physical source; AST byte columns and Jedi character columns differ."""
-    def __init__(self, raw, path, parse=True):
+    def __init__(self, raw, path):
         self.raw = raw
         self.path = path
         self.text = None
-        self.tree = None
         self.error = None
         self.lines = []
         try:
@@ -115,26 +115,31 @@ class Source:
                 if not physical and match.start() != len(text):
                     continue
                 line = physical.rstrip('\r\n')
-                columns = [0]
-                for char in line:
-                    columns.append(columns[-1] + len(char.encode('utf-8')))
+                columns = None
+                if not line.isascii():
+                    columns = [0]
+                    for char in line:
+                        columns.append(columns[-1] + len(char.encode('utf-8')))
                 self.lines.append((offset, columns, line))
                 offset += len(physical.encode('utf-8'))
-            if parse:
-                self.tree = ast.parse(text, filename=str(path), type_comments=True)
         except (SyntaxError, UnicodeError, LookupError, ValueError) as exc:
             self.error = type(exc).__name__
+
+    def parse_tree(self):
+        if self.text is None:
+            return None
+        try:
+            return ast.parse(self.text, filename=str(self.path), type_comments=True)
+        except (SyntaxError, ValueError) as exc:
+            self.error = type(exc).__name__
+            return None
 
     def byte(self, line, column):
         return self.lines[line - 1][0] + column
 
     def character(self, line, byte_column):
-        from bisect import bisect_left
-        return bisect_left(self.lines[line - 1][1], byte_column)
-
-    def position(self, line, column):
-        offset, columns, _ = self.lines[line - 1]
-        return offset + columns[column]
+        columns = self.lines[line - 1][1]
+        return byte_column if columns is None else bisect_left(columns, byte_column)
 
     def span(self, node):
         return [self.byte(node.lineno, node.col_offset),
@@ -147,4 +152,4 @@ class Source:
             end += 1
         if unicodedata.normalize('NFKC', text[column:end]) != unicodedata.normalize('NFKC',name):
             return None
-        return [offset+columns[column], offset+columns[end]]
+        return [offset+column, offset+end] if columns is None else [offset+columns[column], offset+columns[end]]
