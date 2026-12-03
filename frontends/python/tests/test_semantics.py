@@ -1,6 +1,6 @@
 """Independent Python semantic and trust-boundary witnesses."""
 import json
-import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -129,7 +129,8 @@ class Derived(C, Base): pass
         self.put('conftest.py',effect)
         self.put('test.pth','import payload\n')
         self.put('.venv/pyvenv.cfg','home = /nonexistent\n')
-        self.put('.venv/bin/python','#!/bin/sh\ntouch '+str(marker)+'\n')
+        interpreter=self.put('.venv/bin/python','#!/bin/sh\ntouch '+str(marker)+'\n')
+        interpreter.chmod(0o755)
         self.put('.jedi/project.json',json.dumps({'environment_path':str(self.root/'.venv/bin/python')}))
         self.put('main.py','from payload import f\nimport gi\nf()\ngi.use()\n')
         snap,_=self.capture()
@@ -138,6 +139,34 @@ class Derived(C, Base): pass
         self.assertFalse(any(p.name=='__pycache__' for p in self.root.rglob('*')))
         self.assertFalse(any('.venv/' in f['path'] for f in snap['files']))
 
+    def test_ambiguity_and_forward_reference(self):
+        self.put('a.py','def f(): pass\n')
+        self.put('b.py','def f(): pass\n')
+        self.put('main.py','if flag:\n from a import f\nelse:\n from b import f\nf()\ndef g(x: "Missing"): pass\n')
+        snap,_=self.capture()
+        calls=[r for r in snap['relationships'] if r['kind']=='call']
+        self.assertTrue(any(r['resolution']=='indirect' and r['target'] is None
+                            and len(r['evidence']['references'])==2 for r in calls))
+        self.assertTrue(any(r['kind']=='type_reference' and r['resolution']=='unresolved'
+                            for r in snap['relationships']))
+
+    @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('cc'),
+                         'Optional native execution witness requires Linux cc')
+    def test_native_extension_is_not_loaded(self):
+        marker=self.base/'native-executed'
+        src=self.base/'extension.c'
+        src.write_text('#include <stdio.h>\n__attribute__((constructor)) void run(void) {'
+                       'FILE *f=fopen('+json.dumps(str(marker))+',"w"); if(f) fclose(f);}\n')
+        dep=self.base/'deps'
+        dep.mkdir()
+        subprocess.run(['cc','-shared','-fPIC',str(src),'-o',str(dep/'payload.so')],check=True)
+        (dep/'execute.pth').write_text('import payload\n')
+        self.put('main.py','import payload\npayload.run()\n')
+        snap,_=self.capture('native','--dependency-path',dep)
+        self.assertFalse(marker.exists())
+        self.assertTrue(any(r['kind']=='import' and r['resolution']=='unresolved'
+                            for r in snap['relationships']))
+
     def test_dependency_path_and_configuration(self):
         dep=self.base/'deps'
         dep.mkdir()
@@ -145,7 +174,7 @@ class Derived(C, Base): pass
         self.put('script.py','from external import send\nsend()\n')
         a,_=self.capture('without')
         b,_=self.capture('with','--dependency-path',dep)
-        self.assertNotEqual(a['contexts'][0]['configuration'],b['selection'])
+        self.assertNotEqual(a['selection'],b['selection'])
         external={f['id'] for f in b['files'] if not f['workspace']}
         self.assertTrue(any(r['kind']=='call' and r['to_file'] in external and
                             r['resolution']=='contract' for r in b['relationships']))
