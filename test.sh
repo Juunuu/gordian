@@ -9,11 +9,11 @@ trap 'rm -rf -- "$state"' EXIT
 for fixture in structural original extended contexts; do
     args=()
     if [[ $fixture == contexts ]]; then args+=(--tests --package context-lab); fi
-    ./gordian extract "tests/$fixture" --output "$state/$fixture" --trust-workspace --offline "${args[@]}"
+    ./gordian extract --frontend rust "tests/$fixture" --output "$state/$fixture" --trust-workspace --offline "${args[@]}"
     python3 tests/verify_live.py "$state/$fixture" "$fixture"
     ./gordian verify "$state/$fixture"
 done
-./gordian extract tests/structural --output "$state/repeat" --trust-workspace --offline
+./gordian extract --frontend rust tests/structural --output "$state/repeat" --trust-workspace --offline
 cmp "$state/structural/snapshot.json" "$state/repeat/snapshot.json"
 cmp "$state/structural/vault/dependencies.json" "$state/repeat/vault/dependencies.json"
 diff -r "$state/structural/vault" "$state/repeat/vault"
