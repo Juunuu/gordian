@@ -8,6 +8,7 @@ export type Projection = {
 export type FileFact = {
     id: string;
     path: string;
+    language: string;
     sha256: string | null;
     bytes: number | null;
     lines: number | null;
@@ -46,8 +47,8 @@ export type Scope = {
 export type Context = {
     id: string;
     package?: string;
-    target_name?: string;
-    target_kind?: string[];
+    producer: string;
+    label: string;
     root?: string;
     [key: string]: unknown;
 };
@@ -65,6 +66,7 @@ export type Overview = {
     analysis_config: Record<string, unknown>;
     audit_config: Record<string, unknown> | null;
     contexts: Context[];
+    producers: Record<string, unknown>;
     coverage: {
         status: string;
         limitations: string[];
@@ -137,6 +139,7 @@ export type EvidenceRow = {
 export type EntityRow = {
     id: string;
     name: string | null;
+    qualified?: string | null;
     kind: string;
     module: string | null;
     context: string | null;
@@ -169,7 +172,7 @@ type ComparisonDescriptor = {
     tables: Tables;
 };
 type Catalog = {
-    schema: 2;
+    schema: 3;
     page_size: number;
     observations: Partial<Record<Side, Descriptor>>;
     comparisons: ComparisonDescriptor[];
@@ -198,15 +201,15 @@ async function sha(data: ArrayBuffer) { invariant(globalThis.crypto?.subtle, 'SH
 function parse<T>(bytes: ArrayBuffer): T { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as T; }
 function projection(p: Projection, contexts: Set<string>) { invariant(p && ['combined', 'behaviour', 'structure', 'api'].includes(p.lens) && (p.contexts === null || (strings(p.contexts) && unique(p.contexts) && p.contexts.every(c => contexts.has(c)))) && (p.kinds === null || (p.lens === 'combined' && strings(p.kinds) && unique(p.kinds))), 'Invalid projection'); }
 export function validateOverview(o: Overview, d: Pick<Descriptor, 'snapshot_fingerprint' | 'projection' | 'analysis_id' | 'audit_id' | 'level'>) {
-    invariant(o.schema === 2 && o.snapshot_fingerprint === d.snapshot_fingerprint && same(o.projection, d.projection) && o.analysis_id === d.analysis_id && o.audit_id === d.audit_id && o.level === d.level, 'Observation association mismatch');
+    invariant(o.schema === 3 && o.snapshot_fingerprint === d.snapshot_fingerprint && same(o.projection, d.projection) && o.analysis_id === d.analysis_id && o.audit_id === d.audit_id && o.level === d.level, 'Observation association mismatch');
     invariant(id(o.snapshot_fingerprint) && id(o.analysis_id) && (o.audit_id === null || id(o.audit_id)), 'Invalid observation identifiers');
-    invariant(Array.isArray(o.contexts) && o.contexts.every(c => id(c.id)) && unique(o.contexts.map(c => c.id)), 'Invalid contexts');
+    invariant(Array.isArray(o.contexts) && o.contexts.every(c => id(c.id) && typeof c.label === 'string' && typeof c.producer === 'string' && Object.prototype.hasOwnProperty.call(o.producers, c.producer)) && unique(o.contexts.map(c => c.id)), 'Invalid contexts');
     const contexts = new Set(o.contexts.map(c => c.id));
     projection(o.projection, contexts);
     invariant(Array.isArray(o.files) && Array.isArray(o.pairs) && Array.isArray(o.levels) && Array.isArray(o.scopes), 'Missing architectural tables');
     const files = new Map<string, FileFact>();
     for (const f of o.files) {
-        invariant(id(f.id) && !files.has(f.id) && typeof f.path === 'string' && ['active', 'inactive', 'referenced', 'isolated'].includes(f.status) && typeof f.isolated === 'boolean' && typeof f.available === 'boolean' && (f.sha256 === null || id(f.sha256)) && (f.lines === null || integer(f.lines)) && (f.bytes === null || integer(f.bytes)) && integer(f.relations) && integer(f.entities) && strings(f.active_contexts) && f.active_contexts.every(c => contexts.has(c) && (o.projection.contexts === null || o.projection.contexts.includes(c))) && f.roles && Object.values(f.roles).every(strings) && Array.isArray(f.modules) && f.modules.every(strings), 'Invalid file descriptor');
+        invariant(id(f.id) && !files.has(f.id) && typeof f.path === 'string' && typeof f.language === 'string' && ['active', 'inactive', 'referenced', 'isolated'].includes(f.status) && typeof f.isolated === 'boolean' && typeof f.available === 'boolean' && (f.sha256 === null || id(f.sha256)) && (f.lines === null || integer(f.lines)) && (f.bytes === null || integer(f.bytes)) && integer(f.relations) && integer(f.entities) && strings(f.active_contexts) && f.active_contexts.every(c => contexts.has(c) && (o.projection.contexts === null || o.projection.contexts.includes(c))) && f.roles && Object.values(f.roles).every(strings) && Array.isArray(f.modules) && f.modules.every(strings), 'Invalid file descriptor');
         invariant(f.note === null || (typeof f.note === 'string' && f.note.startsWith('files/') && f.note.endsWith('.md') && !f.note.split('/').some(x => x === '..' || x === '.') && !f.note.includes('\\')), 'Invalid note path');
         invariant(f.source === null || (safePath(f.source) && f.source.endsWith('/sources/' + f.id) && f.sha256 !== null && f.available), 'Invalid source locator');
         files.set(f.id, f);
@@ -331,12 +334,12 @@ export class ArtifactStore {
             schema: number;
             catalog: Entry;
         }>(await reader.read('manifest.json', 65536));
-        invariant(m.schema === 2, 'Unsupported Observatory manifest; regenerate the vault');
+        invariant(m.schema === 3, 'Unsupported Observatory manifest; regenerate the vault');
         entry(m.catalog);
         const data = await reader.read('catalog.json', m.catalog.bytes);
         invariant(data.byteLength === m.catalog.bytes && await sha(data) === m.catalog.sha256, 'Catalog hash mismatch');
         const c = parse<Catalog>(data);
-        invariant(c.schema === 2 && integer(c.page_size) && c.page_size > 0 && c.page_size <= 128 && c.observations?.after && Array.isArray(c.comparisons) && c.comparisons.length <= 2 && !!c.observations.before === !!c.comparisons.length, 'Invalid Observatory catalog');
+        invariant(c.schema === 3 && integer(c.page_size) && c.page_size > 0 && c.page_size <= 128 && c.observations?.after && Array.isArray(c.comparisons) && c.comparisons.length <= 2 && !!c.observations.before === !!c.comparisons.length, 'Invalid Observatory catalog');
         for (const [path, e] of Object.entries(c.entries)) {
             invariant(safePath(path), 'Unsafe artifact path');
             entry(e);

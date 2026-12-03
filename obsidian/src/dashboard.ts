@@ -175,7 +175,7 @@ export class Dashboard {
         });
         if (!s.ranked.length) el(ranked, 'p', 'gd-empty', f.isolated ? 'No dependencies were observed for this file in this dependency view. Missing information is not proof of independence.' : 'None.');
         if (s.kinds.length) { const k = this.section(body, 'Relationship kinds', 'Number of dependencies whose evidence includes each kind.'); C.ranked(k, s.kinds.map(x => ({ label: M.kindName(x.kind), value: x.dependencies })), { unit: 'deps' }); }
-        const ctx = this.section(body, 'Build context');
+        const ctx = this.section(body, 'Observation context');
         if (f.active_contexts.length) { const ul = el(ctx, 'ul', 'gd-bullets'); for (const c of f.active_contexts) el(ul, 'li', undefined, M.contextName(o.contexts.get(c))); }
         else el(ctx, 'p', 'gd-note', 'Not compiled in any captured build target. Shown for completeness; dependencies are only observed from analysed code.');
         const more = this.section(body, 'Explore evidence');
@@ -238,7 +238,7 @@ export class Dashboard {
             const cov = r.coverage as Record<string, number> | undefined;
             if (cov && Object.keys(cov).length) {
                 const c = this.section(rec, 'Coverage', 'References examined while extracting this community’s relationships.');
-                this.kv(c, [['References considered', fmt(cov.considered)], ['Unresolved references', fmt(cov.unresolved)], ['Macro errors', fmt(cov.macro_errors)], ['Other diagnostics', fmt(cov.other_diagnostics)]]);
+                this.kv(c, Object.entries(cov).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key.replace(/_/g, ' '), fmt(value)]));
             }
             const tech = details(rec, 'Technical details');
             this.kv(tech, [['Community reference', id], ['Partition level', String(level)], ['Label basis', String(r.label_basis ?? '—')], ['Snapshot', sideName(side)]]);
@@ -347,7 +347,7 @@ export class Dashboard {
     private coverageDetails(parent: HTMLElement, cov: Record<string, number> | undefined) {
         if (!cov || !Object.keys(cov).length) return;
         const box = details(parent, 'Coverage');
-        this.kv(box, [['References considered', fmt(cov.considered)], ['Unresolved references', fmt(cov.unresolved)], ['Macro errors', fmt(cov.macro_errors)], ['Other diagnostics', fmt(cov.other_diagnostics)]]);
+        this.kv(box, Object.entries(cov).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key.replace(/_/g, ' '), fmt(value)]));
     }
 
     // ── Dependencies and evidence ─────────────────────────────────────────
@@ -379,10 +379,10 @@ export class Dashboard {
         this.fileLink(ends, o, p.source, 'depends on');
         el(ends, 'span', 'gd-ends-arrow', '↓');
         this.fileLink(ends, o, p.target);
-        C.hero(body, [{ label: 'Relationship records', value: fmt(p.count) }, { label: 'Kinds', value: fmt(p.kinds.length), hint: p.kinds.map(M.kindName).join(', ') }, { label: 'Build targets', value: fmt(p.contexts.length) }]);
+        C.hero(body, [{ label: 'Relationship records', value: fmt(p.count) }, { label: 'Kinds', value: fmt(p.kinds.length), hint: p.kinds.map(M.kindName).join(', ') }, { label: 'Observation contexts', value: fmt(p.contexts.length) }]);
         const chips = el(body, 'div', 'gd-chips');
         for (const k of p.kinds) el(chips, 'span', 'gd-chip is-plain', M.kindName(k));
-        const ctx = details(body, `Build targets (${p.contexts.length})`);
+        const ctx = details(body, `Observation contexts (${p.contexts.length})`);
         const ul = el(ctx, 'ul', 'gd-bullets'); for (const c of p.contexts) el(ul, 'li', undefined, M.contextName(o.contexts.get(c)));
         const ev = this.section(body, 'Relationship records', 'Each record is one static observation in the captured source.');
         void this.load(ev, () => o.page<EvidenceRow>(`pair:${p.source}:${p.target}`, page, 'relationships'), rows => {
@@ -410,7 +410,7 @@ export class Dashboard {
         const { actions, body } = this.frame('Relationship record', M.kindName(r.kind), `Resolution: ${r.resolution}`, null);
         if (f) this.copyAction(actions, o.side, { kind: 'evidence', id: r.id, members: [f.id], evidence: r.id, label: `${r.kind} ${r.id.slice(0, 12)}` });
         if (r.from_file && r.to_file && o.files.has(r.from_file) && o.files.has(r.to_file)) { const ends = el(body, 'div', 'gd-ends'); this.fileLink(ends, o, r.from_file, 'from'); el(ends, 'span', 'gd-ends-arrow', '↓'); this.fileLink(ends, o, r.to_file, 'to'); }
-        if (r.context) el(body, 'p', 'gd-note', 'Build target: ' + M.contextName(o.contexts.get(r.context)));
+        if (r.context) el(body, 'p', 'gd-note', 'Observation context: ' + M.contextName(o.contexts.get(r.context)));
         for (const [name, id] of [['Owner', r.owner], ['Target', r.target]] as const) {
             if (!id) continue;
             const s = this.section(body, name);
@@ -418,24 +418,24 @@ export class Dashboard {
                 invariant(e?.id === id, 'Missing entity record');
                 const sf = siteFile(e.source), file = sf ? o.files.get(sf) : undefined;
                 const b = el(s, 'button', 'gd-entity'); b.type = 'button';
-                el(b, 'strong', undefined, e.name ?? '<unnamed>'); el(b, 'span', 'gd-tag', e.kind);
+                el(b, 'strong', undefined, e.qualified ?? e.name ?? '<unnamed>'); el(b, 'span', 'gd-tag', e.kind);
                 if (file) { el(b, 'span', 'gd-faint', M.fileName(file)); b.addEventListener('click', () => this.push(() => this.entity(o, e, file))); } else b.disabled = true;
             });
         }
         const src = this.section(body, 'Source');
         const row = el(src, 'div', 'gd-row');
         for (const [name, site] of [['Occurrence', r.site], ['Target definition', r.target_site]] as const) { const sf = siteFile(site), file = sf ? o.files.get(sf) : undefined; if (file?.source) button(row, { label: `View ${name.toLowerCase()} source`, icon: 'file-code', text: name, action: () => this.push(() => this.source(o, file, site)) }); }
-        el(body, 'p', 'gd-note', 'Static observation. Macro expansions and unresolved sites are not runtime traces.');
+        el(body, 'p', 'gd-note', 'Static observation. Derived locations and unresolved sites are not runtime traces.');
         const tech = details(body, 'Technical details');
         this.kv(tech, [['Record reference', r.id], ['Owner entity', r.owner ?? '—'], ['Target entity', r.target ?? '—']]);
         el(tech, 'pre', 'gd-pre', JSON.stringify(r, null, 2).slice(0, 24000));
     }
     entity(o: Observation, e: EntityRow, f: FileFact, page = 0) {
-        const { actions, body } = this.frame('Semantic entity', e.name ?? '<unnamed>', `${e.kind} in ${M.fileName(f)}`, this.host.fileColour(o.side, f.id));
+        const { actions, body } = this.frame('Semantic entity', e.qualified ?? e.name ?? '<unnamed>', `${e.kind} in ${M.fileName(f)}`, this.host.fileColour(o.side, f.id));
         this.copyAction(actions, o.side, { kind: 'symbol', id: e.id, members: [f.id], label: e.name ?? e.id });
         if (f.source) button(actions, { label: 'View definition source', icon: 'file-code', text: 'Source', action: () => this.push(() => this.source(o, f, e.source)) });
         this.fileLink(body, o, f.id);
-        if (e.context) el(body, 'p', 'gd-note', 'Build target: ' + M.contextName(o.contexts.get(e.context)));
+        if (e.context) el(body, 'p', 'gd-note', 'Observation context: ' + M.contextName(o.contexts.get(e.context)));
         const ev = this.section(body, 'Captured relationships involving this entity');
         void this.load(ev, () => o.page<EvidenceRow>(`entity:${e.id}`, page, 'relationships'), rows => {
             for (const r of rows) { invariant(r.owner === e.id || r.target === e.id, 'Entity evidence index mismatch'); this.evidenceRow(ev, o, r); }
@@ -451,7 +451,7 @@ export class Dashboard {
         void this.load(area, () => o.page<EntityRow | EvidenceRow>(`${table === 'entities' ? 'symbols' : 'file'}:${f.id}`, page, table), rows => {
             if (!rows.length) el(area, 'p', 'gd-empty', 'No more records.');
             for (const r of rows) {
-                if (table === 'entities') { const e = r as EntityRow, b = el(area, 'button', 'gd-entity'); b.type = 'button'; el(b, 'strong', undefined, e.name ?? '<unnamed>'); el(b, 'span', 'gd-tag', e.kind); b.addEventListener('click', () => this.push(() => this.entity(o, e, f))); }
+                if (table === 'entities') { const e = r as EntityRow, b = el(area, 'button', 'gd-entity'); b.type = 'button'; el(b, 'strong', undefined, e.qualified ?? e.name ?? '<unnamed>'); el(b, 'span', 'gd-tag', e.kind); b.addEventListener('click', () => this.push(() => this.entity(o, e, f))); }
                 else this.evidenceRow(area, o, r as EvidenceRow);
             }
             const total = table === 'entities' ? f.entities : f.relations;
@@ -563,10 +563,10 @@ export class Dashboard {
         el(body, 'p', 'gd-note', 'The map renders only while something moves. When idle the render loop stops entirely.');
     }
 }
-function siteFile(site: unknown): string | null { if (!site || typeof site !== 'object') return null; const s = site as Record<string, unknown>; return typeof s.file === 'string' ? s.file : siteFile(s.rooted_mapping ?? s.invocation); }
+function siteFile(site: unknown): string | null { if (!site || typeof site !== 'object') return null; const s = site as Record<string, unknown>; return typeof s.file === 'string' ? s.file : typeof s.attributed_file === 'string' ? s.attributed_file : siteFile(s.origin); }
 function literal(site: unknown): { file: string; bytes: [number, number] } | null {
     if (!site || typeof site !== 'object') return null;
     const s = site as Record<string, unknown>;
     if (typeof s.file === 'string' && Array.isArray(s.bytes) && s.bytes.length === 2 && s.bytes.every(n => typeof n === 'number' && Number.isSafeInteger(n))) return { file: s.file, bytes: s.bytes as [number, number] };
-    return literal(s.rooted_mapping);
+    return literal(s.mapping);
 }

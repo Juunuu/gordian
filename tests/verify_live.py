@@ -36,8 +36,8 @@ def verify(path,fixture):
         assert calls('run','dispatch','client/src/one.rs') and calls('run','dispatch','client/src/two.rs')
         assert any(r['kind']=='includes_source' for r in rels)
         routes=[r for r in rels if r['kind']=='type' and r['target'] and es[r['target']]['name']=='Route' and fs.get(r['from_file'],'').endswith('client/src/shared.rs')]
-        assert any(fs.get(r['to_file'],'').endswith('client/src/one.rs') and cs[r['context']]['target_name'] in ('hir_client','hir-client','one') for r in routes)
-        assert any(fs.get(r['to_file'],'').endswith('client/src/two.rs') and cs[r['context']]['target_name']=='two' for r in routes)
+        assert any(fs.get(r['to_file'],'').endswith('client/src/one.rs') and cs[r['context']]['metadata']['target_name'] in ('hir_client','hir-client','one') for r in routes)
+        assert any(fs.get(r['to_file'],'').endswith('client/src/two.rs') and cs[r['context']]['metadata']['target_name']=='two' for r in routes)
     elif fixture=='contexts':
         assert any(not cs[r['context']]['test'] for r in calls('route','ordinary'))
         assert any(cs[r['context']]['test'] for r in calls('route','unit'))

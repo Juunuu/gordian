@@ -65,7 +65,7 @@ class ObservatoryExport(unittest.TestCase):
         root=out/'gordian';c=checked_catalog(root);self.assertEqual(len(c['comparisons']),2);before,after=[read(root/c['observations'][s]['overview']) for s in ('before','after')];self.assertEqual(before['snapshot_fingerprint'],fingerprint(self.s));self.assertEqual(after['snapshot_fingerprint'],fingerprint(b));self.assertTrue(all(f['note'] is None for f in before['files']))
         comparison=read(root/c['comparisons'][1]['overview']);self.assertEqual(comparison['comparison_id'],read(complete)['comparison_id']);self.assertEqual(comparison['scope']['before'],[self.ids['a']]);self.assertIn('no-longer-observed',[r['status'] for r in comparison['dependencies']]);self.assertEqual(comparison['compared_projection'],[before['projection'],after['projection']]);self.assertEqual(read(out/'comparison.json')['scope']['kind'],'workspace')
     def test_block_boundaries_and_duplicate_order(self):
-        from capture import MapError
+        from common import MapError
         pkg=Package(self.root/'blocks');rows=[(f'{i:06d}',{'data':'x'*1000}) for i in range(1200)];ranges=pkg.table('test',rows);self.assertGreater(len(ranges),4);self.assertEqual(table(pkg.root,{'tables':{'test':ranges}},'test'),dict(rows));self.assertTrue(all(b['count']<=256 for b in ranges));self.assertTrue(all((pkg.root/b['path']).stat().st_size<=256*1024 for b in ranges));
         with self.assertRaises(MapError):pkg.table('bad',[('a',{}),('a',{})])
     def test_stale_analysis_no_publication(self):

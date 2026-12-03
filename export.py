@@ -14,7 +14,7 @@ from naming import module_paths
 from analysis import analyse
 from graph import project
 
-SCHEMA = 2
+SCHEMA = 3
 PAGE = 32
 BLOCK_BYTES = 256 * 1024
 BLOCK_ROWS = 256
@@ -89,7 +89,7 @@ class Package:
                 data = ev.source(i, cache=False)
                 require(hashlib.sha256(data).hexdigest()==f['sha256'], 'Captured source changed: '+f['path'])
                 source = self.write(f'{prefix}/sources/{i}',data)
-            files.append(dict(id=i,path=f['path'],sha256=f['sha256'],bytes=f['bytes'],lines=ev.loc(i) if i in paths else None,
+            files.append(dict(id=i,path=f['path'],language=f['language'],sha256=f['sha256'],bytes=f['bytes'],lines=ev.loc(i) if i in paths else None,
                               available=f['available'],roles=classify(f,ev.contexts),modules=sorted(modules.get(i,())),note=notes.get(i),source=source,
                               relations=len(ev.by_file.get(i,())),entities=len(ev.entities_by_file.get(i,())),**{k:node[k] for k in ('status','isolated','active_contexts')}))
         pairs = [dict(source=e['source'],target=e['target'],kinds=e['kinds'],contexts=e['contexts'],count=len(e['evidence'])) for e in graph['edges']]
@@ -133,7 +133,7 @@ class Package:
         overview=self.json(prefix+'/overview.json',dict(schema=SCHEMA,snapshot_fingerprint=fp,projection=graph['parameters'],
                     analysis_id=aid,audit_id=digest(audit) if audit else None,level=level,files=files,pairs=pairs,levels=levels,scopes=scopes,
                     analysis_config={k:analysis[k] for k in ('algorithm','dependency_version','weighting','resolution','seed')},
-                    audit_config=audit['parameters'] if audit else None,contexts=sorted(snapshot['contexts'],key=lambda r:r['id']),
+                    audit_config=audit['parameters'] if audit else None,producers=snapshot['producers'],contexts=sorted(snapshot['contexts'],key=lambda r:r['id']),
                     coverage={k:snapshot[k] for k in ('status','coverage','diagnostics','limitations','omitted_units')},
                     capture_selection=snapshot['selection'],revision=(snapshot.get('provenance') or {}).get('revision')))
         return dict(snapshot_fingerprint=fp,projection=graph['parameters'],analysis_id=aid,audit_id=digest(audit) if audit else None,

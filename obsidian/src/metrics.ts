@@ -66,8 +66,8 @@ export function communitySummary(o: Facts, g: Community, level: number) {
         internal, incoming: links.filter(l => l.direction === 'in').length, outgoing: links.filter(l => l.direction === 'out').length,
         internalEvidence, inEvidence, outEvidence,
         neighbours: neighbours(links, owner).filter(n => n.id !== g.id),
-        /** Package of each file's active compilation contexts; files outside the analysed build are counted separately. */
-        packages: count(f => f.active_contexts.length ? f.active_contexts.map(c => String(o.contexts.get(c)?.package ?? 'unknown package')) : ['outside the analysed build']),
+        /** Package of each file's active observation contexts; files outside observed contexts are counted separately. */
+        packages: count(f => f.active_contexts.length ? f.active_contexts.map(c => String(o.contexts.get(c)?.package ?? 'unknown package')) : ['outside observed contexts']),
         modules: count(f => f.modules.length ? f.modules.map(m => m.slice(0, 2).join('::')) : ['no module path']),
         roles: count(f => Object.keys(f.roles).map(roleName)),
         largest: [...known].sort((a, b) => b.lines! - a.lines! || a.path.localeCompare(b.path)),
@@ -91,9 +91,7 @@ export function workspaceSummary(o: Facts, level: number) {
     };
 }
 export function contextName(c: Context | undefined) {
-    if (!c) return 'Unknown build target';
-    const kind = Array.isArray(c.target_kind) ? c.target_kind.join(', ') : '';
-    return `${c.package ?? 'package'} · ${c.target_name ?? 'target'}${kind ? ` (${kind})` : ''}${c.test === true ? ' · test build' : ''}`;
+    return c?.label ?? 'Unknown observation context';
 }
 /** Composition maps (kind → records) summed across directions. */
 export function composition(...maps: (Record<string, number> | undefined)[]) {
@@ -101,7 +99,7 @@ export function composition(...maps: (Record<string, number> | undefined)[]) {
     for (const r of maps) for (const [k, v] of Object.entries(r ?? {})) m.set(k, (m.get(k) ?? 0) + v);
     return [...m].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 }
-export const KIND_NAMES: Record<string, string> = { call: 'Calls', method: 'Method calls', field_reference: 'Field access', reference: 'References', type: 'Type use', import: 'Imports', reexport: 'Re-exports', implements: 'Trait impls', function_item_value: 'Function values', macro: 'Macro use' };
+export const KIND_NAMES: Record<string, string> = { call: 'Calls', method: 'Method calls', field_reference: 'Field access', reference: 'References', type: 'Type use', import: 'Imports', reexport: 'Re-exports', implements: 'Implementations', function_item_value: 'Function values' };
 export const kindName = (k: string) => KIND_NAMES[k] ?? k.replace(/_/g, ' ');
 export const HISTORY_STATUS: Record<string, string> = { retained: 'Unchanged', 'composition-changed': 'Evidence changed', 'observed-addition': 'Added', 'observed-removal': 'Removed', 'no-longer-observed': 'No longer observed', added: 'Added', removed: 'Removed', modified: 'Modified', unchanged: 'Unchanged', 'relocation-candidate': 'Possibly moved', ambiguous: 'Ambiguous match', 'unknown-content': 'Content unknown' };
 export const historyName = (s: string) => HISTORY_STATUS[s] ?? s;
