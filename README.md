@@ -2,13 +2,13 @@
 
 **Cut through complexity.**
 
-Gordian maps software architecture from portable, deterministic semantic evidence. Its architectural core is language-independent; Independent Rust and ECMAScript frontends capture Rust, JavaScript and TypeScript. Explore how a codebase is connected, identify boundaries worth investigating, and understand what changes when you refactor.
+Gordian maps software architecture from portable, deterministic semantic evidence. Its architectural core is language-independent; independent Rust, ECMAScript and Python frontends capture Rust, JavaScript, TypeScript and Python. Explore how a codebase is connected, identify boundaries worth investigating, and understand what changes when you refactor.
 
 It is built for developers working on complex systems and for coding agents that need useful architectural context without repeatedly reading an entire repository.
 
 Gordian runs locally. No LLM, API key, hosted service, database or Obsidian plugin is required.
 
-> **Status:** Pre-release. The Rust frontend currently supports Linux x86-64, including WSL2. The ECMAScript frontend uses Node.js 22+ and the pinned TypeScript compiler without executing inspected projects. Other semantic producers can provide valid bundles. The CLI and artifact formats are still evolving.
+> **Status:** Pre-release. The Rust frontend currently supports Linux x86-64, including WSL2. The ECMAScript frontend uses Node.js 22+ and the pinned TypeScript compiler without executing inspected projects. The Python frontend uses AST and pinned Jedi with a controlled static execution boundary. Other semantic producers can provide valid bundles. The CLI and artifact formats are still evolving.
 
 ## What can Gordian tell you?
 
@@ -36,6 +36,13 @@ python -m pip install -r requirements-analysis.txt
 npm ci --ignore-scripts --prefix frontends/ecmascript
 ```
 
+For Python, use a trusted Python 3.11+ environment and install the frontend dependencies. No Node.js or Rust toolchain is needed:
+
+```bash
+python -m pip install -r requirements-analysis.txt
+python -m pip install -r frontends/python/requirements.txt
+```
+
 The Rust frontend requires a Linux x86-64 environment, Bash, Python 3.11 or newer, rustup, a C toolchain, and access to the Cargo registry for initial builds. Git is used for optional repository provenance.
 
 On Debian or Ubuntu (including WSL2), with rustup already installed:
@@ -55,7 +62,7 @@ bash build.sh
 
 The build script installs the pinned Rust toolchain and builds Gordian's semantic engine against the bundled rust-analyzer sources and patches. Build products remain in `.build/`. Set `GORDIAN_BUILD_JOBS` to change build concurrency (default: five).
 
-NetworkX is the only third-party Python runtime dependency. If you already have a captured bundle, you can skip the native build and use the Python CLI for analysis, context retrieval, comparison and export.
+NetworkX is the only third-party analytical-core dependency; Jedi and Parso are needed only for Python extraction. If you already have a captured bundle, you can skip the native build and use the Python CLI for analysis, context retrieval, comparison and export.
 
 ### 1. Capture a workspace
 
@@ -77,7 +84,14 @@ For JavaScript or TypeScript:
 ./gordian verify ~/maps/my-js-project
 ```
 
-Select the frontend explicitly; both are installed in this repository. The ECMAScript frontend reads compiler configuration and source without running project scripts or installing project dependencies. Existing dependencies improve semantic coverage.
+For Python:
+
+```bash
+./gordian extract ~/dev/my-python-project --frontend python --output ~/maps/my-python-project
+./gordian verify ~/maps/my-python-project
+```
+
+Select the frontend explicitly; three are installed in this repository. The ECMAScript frontend reads compiler configuration and source without running project scripts or installing project dependencies. Existing dependencies improve semantic coverage.
 
 This creates a portable snapshot of the observed semantic contexts, semantic relationships, captured source and an Obsidian vault.
 
@@ -197,7 +211,7 @@ flowchart TD
     G --> J
 ```
 
-The Rust frontend captures Cargo compilation units and resolves relationships through pinned rust-analyzer. The ECMAScript frontend uses the TypeScript Compiler API for configured and inferred JavaScript/TypeScript projects. It produces the same versioned [observation contract](CONTRACT.md) any other producer can supply. The core consumes only the bundle and derives graphs, communities, measurements and presentations from that evidence. Schema 3 replaces earlier snapshots; recapture maps and regenerate Observatory exports.
+The Rust frontend captures Cargo compilation units and resolves relationships through pinned rust-analyzer. The ECMAScript frontend uses the TypeScript Compiler API for configured and inferred JavaScript/TypeScript projects. The Python frontend combines AST operation discovery with Jedi declaration resolution. Each produces the same versioned [observation contract](CONTRACT.md) any other producer can supply. The core consumes only the bundle and derives graphs, communities, measurements and presentations from that evidence. Schema 3 replaces earlier snapshots; recapture maps and regenerate Observatory exports.
 
 Community detection uses a reproducible Louvain configuration over a temporary undirected projection. The authoritative file dependency graph retains direction and the originating evidence.
 
@@ -214,7 +228,7 @@ The snapshot is the semantic authority. Analysis, auditing, context retrieval, c
 
 ## Current limitations
 
-Gordian ships Rust and ECMAScript frontends. Rust native capture is supported on Linux x86-64 / WSL2 and defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed. ECMAScript uses compiler configuration or disclosed NodeNext defaults, records missing resolution and distinguishes signature contracts from runtime targets. See [ECMAScript frontend](frontends/ecmascript/README.md). Python and polyglot orchestration are not implemented.
+Gordian ships Rust, ECMAScript and Python frontends. Rust native capture is supported on Linux x86-64 / WSL2 and defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed. ECMAScript uses compiler configuration or disclosed NodeNext defaults, records missing resolution and distinguishes signature contracts from runtime targets. See [ECMAScript frontend](frontends/ecmascript/README.md). Python capture is static, with controlled imports and incomplete dynamic-language coverage. See [Python frontend](frontends/python/README.md) for its execution boundary, supported layouts and limitations. Polyglot orchestration is not implemented.
 
 Some implicit operations, expanded references, block-local items and other static relationships are incompletely observed. Capture diagnostics and omitted compilation units qualify the results. Unsupported compiler configurations may prevent extraction.
 
