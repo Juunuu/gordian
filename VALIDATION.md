@@ -575,3 +575,31 @@ Implementation revision: `bed67b55755de239ddfa3570e150f7773a917c7c`. Direct chec
 - The compatibility/unresolved-origin and directed-pair-change functions were reconstructed as exact source fragments (matching length and FNV-1a checks of the remote text). With real Evidence, graph and composed bundles, a degraded producer's missing relationship was classified as no-longer-observed while the other producer's missing relationship remained an observed-removal.
 
 **Not executed:** the complete committed test_polyglot.py suite, CLI/default-vault publication success path, full core regression suite, actual native Rust/ECMAScript/Python mixed capture and repeat, real-project historical comparison, Observatory TypeScript build and artifact loader/UI acceptance. P8 full-scale Python performance acceptance also remains outstanding. These are limitations of validation, not claims of completion.
+
+## P10 — Cross-language boundaries (2026-12-03)
+
+Implementation revision: `94e513b2f911c5bd3e12bbb524330f0ad874b0f7`, based on P9 `abd3ba5edde550dcbdff3adf776706a2469469de`. Adds independent post-composition boundary resolvers for Tauri command contracts and explicit subprocess script contracts, canonical provenance/coverage, comparison qualification, Observatory presentation, and regression witnesses. Schema 3, independent producers, graph projection, analysis and audit are retained. Existing Rust method and macro observations are reused rather than introducing another native extractor. No new dependencies or workflows.
+
+**Executed focused validation (PASS):** direct repository checkout was blocked by DNS/network failure in the execution container; native Rust and the pinned frontend/plugin toolchains were unavailable. Nine reconstructed files matched their exact committed Git blob hashes: common.py, snapshot.py, compose.py, graph.py, evidence.py, the three boundaries package files, and tests/test_boundaries.py. Four committed test methods ran successfully:
+- test_tauri_and_process_contracts_and_lenses
+- test_reject_unregistered_commented_ambiguous_and_wrong_method
+- test_offline_order_and_legacy_producer
+- test_integrity_of_report_and_origin
+
+The historical correspondence, compatibility, unresolved-origin and directed-pair-change functions were reconstructed from compare.py (matching length 13628 and FNV-1a 2280221355 for the concatenated source fragments). The probe exercised the actual functions with the committed synthetic fixture and verified that changed Rust compatibility and unresolved Tauri coverage qualify the missing Tauri pair as no-longer-observed, while the independent subprocess pair remains retained without boundary warnings. This was not an execution of the complete compare command.
+
+**Not executed:** the complete test_boundaries.py suite (including CLI publication and full historical comparison), existing regression suites, pinned ECMAScript/Python frontend tests, live Rust Tauri method/macro span validation, full Bookling and Gordian captures, real-project historical comparisons, Observatory TypeScript build/loader and physical desktop acceptance. P10 is implemented and partially witnessed, not fully accepted. P9 acceptance gaps remain.
+
+Supported Tauri declarations and subprocess path expressions are deliberately conservative; dynamic dispatch, ambiguous registration, arbitrary subprocess commands and unsupported bindings do not establish resolved relationships. See CONTRACT.md for the precise initial scope. Recapture older language producer bundles to obtain P10 candidates.
+
+Local acceptance from a trusted checkout:
+
+```bash
+bash test.sh --python-only
+python -m unittest discover -s frontends/python/tests -v
+npm test --prefix frontends/ecmascript
+npm test --prefix obsidian
+npm run build --prefix obsidian
+```
+
+Use the existing P9 mixed-capture procedure with explicitly trusted Rust execution for Bookling and Gordian, verify the resulting bundles, compare repeated captures, and inspect the integration boundaries and supporting source spans in the Observatory. The live Bookling witness must confirm that native method/macro evidence has sufficient location fidelity for its registered commands.
