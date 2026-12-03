@@ -102,6 +102,10 @@ export function discover(root) {
     const manifests=initial.filter(p=>path.basename(p)==='package.json').sort((a,b)=>b.length-a.length||cpCompare(a,b));
     for(const p of manifests) readFile(p);
     const packageOf=p=>manifests.find(m=>inside(path.dirname(m),p))??null;
+    const packageSettings=scope=>Object.fromEntries(manifests.filter(m=>inside(scope,m)||inside(path.dirname(m),scope)).map(m=>{
+        try { const j=JSON.parse(readFile(m));return [logical(m),{type:j.type??null,imports:j.imports??null,exports:j.exports??null}]; }
+        catch { return [logical(m),null]; }
+    }));
     const packageName=p=>{
         const m=packageOf(p);
         if(m) { try { return JSON.parse(readFile(m)).name||logical(path.dirname(m)); } catch {} }
@@ -142,6 +146,12 @@ export function discover(root) {
         host.useSourceOfProjectReferenceRedirect=()=>true;
         return ts.createProgram({rootNames:fileNames,options,projectReferences,host});
     }
-    const workspace=p=>inside(root,p)&&!slash(path.relative(root,p)).split('/').includes('node_modules')&&!slash(path.relative(root,p)).split('/').some(x=>ignored.has(x))&&![...excluded].some(d=>inside(d,p));
-    return {root,logical,readFile,captured,inventory,projects,diagnostics,omitted,packageName,normalize,stable,program,workspace,excluded};
+    const ownership=new Map();
+    const workspace=p=>{
+        p=abs(p);if(ownership.has(p)) return ownership.get(p);
+        let owned=inside(root,p)&&!slash(path.relative(root,p)).split('/').some(x=>ignored.has(x))&&![...excluded].some(d=>inside(d,p));
+        if(owned) try { owned=inside(root,fs.realpathSync(p)); } catch {}
+        ownership.set(p,owned);return owned;
+    };
+    return {root,logical,readFile,captured,inventory,projects,diagnostics,omitted,packageName,packageSettings,normalize,stable,program,workspace,excluded};
 }
