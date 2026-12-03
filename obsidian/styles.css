@@ -162,12 +162,18 @@
 .gd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 .gd-canvas.is-dragging { cursor: grabbing !important; }
 .gd-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
-.gd-label { position: absolute; left: 0; top: 0; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; padding: 1px 6px; border-radius: 6px; font-size: 12.5px; color: color-mix(in srgb, var(--gd-tint, #fff) 25%, #e9eef9); text-shadow: 0 0 6px rgba(2, 5, 12, .95), 0 1px 2px rgba(2, 5, 12, .9); will-change: transform; }
+.gd-label { position: absolute; left: 0; top: 0; display: flex; width: max-content; max-width: 240px; align-items: baseline; gap: 4px; white-space: nowrap; padding: 1px 4px; border-radius: 5px; font-size: 12.5px; line-height: 1.35; color: color-mix(in srgb, var(--gd-tint, #fff) 22%, #e9eef9); text-shadow: 0 1px 2px rgba(2, 5, 12, .95), 0 0 4px rgba(2, 5, 12, .8); }
+.gd-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gd-label > small { flex: none; }
+.gd-label > small:empty { display: none; }
+.gd-label.gd-label-measure { visibility: hidden; }
+.gd-label-leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.gd-label-leaders path { fill: none; stroke: var(--gd-muted); stroke-opacity: .48; stroke-width: .8; }
 .gd-label small { font-size: 11.5px; color: var(--gd-faint); text-shadow: none; }
-.gd-label-community { font-size: 14px; font-weight: 600; letter-spacing: .01em; color: color-mix(in srgb, var(--gd-tint, #fff) 45%, #fff); }
-.gd-label-group { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; color: color-mix(in srgb, var(--gd-tint, #fff) 70%, #fff); opacity: .9; }
+.gd-label-community { font-size: 14px; font-weight: 600; max-width: 260px; color: color-mix(in srgb, var(--gd-tint, #fff) 45%, #fff); }
+.gd-label-group { font-size: 13px; font-weight: 500; max-width: 260px; letter-spacing: .015em; color: color-mix(in srgb, var(--gd-tint, #fff) 60%, #fff); opacity: .85; }
 .gd-label.is-related { color: #fff; }
-.gd-label.is-hovered, .gd-label.is-selected { background: rgba(6, 11, 24, .82); color: #fff; font-weight: 600; text-shadow: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--gd-tint) 55%, transparent); }
+.gd-label.is-hovered, .gd-label.is-selected { max-width: 340px; background: rgba(6, 11, 24, .82); color: #fff; font-weight: 600; text-shadow: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--gd-tint) 55%, transparent); }
 .gd-light .gd-label { color: color-mix(in srgb, var(--gd-tint, #000) 30%, #18243a); text-shadow: 0 0 5px rgba(255, 255, 255, .95), 0 0 2px #fff; }
 .gd-light .gd-label-community, .gd-light .gd-label-group { color: color-mix(in srgb, var(--gd-tint, #000) 40%, #0e1a2e); }
 .gd-light .gd-label.is-hovered, .gd-light .gd-label.is-selected { background: rgba(255, 255, 255, .95); color: #0e1a2e; }

@@ -6,6 +6,7 @@ import type { Side } from './artifacts';
 import * as glsl from './shaders';
 import { communitySize } from './atlas';
 import { MIN_CORE_PX, coreMinimum, coreRadiusPx, communityCap, type CommunityScreen } from './semantic-zoom';
+import { compactName, placeLabels, regionalLabels, type Rect, type Segment, type Candidate, type Placement } from './labels';
 export type Pick = { kind: 'node'; value: Representative } | { kind: 'edge'; value: VisibleEdge };
 export type Settings = { light: boolean; glow: boolean; reduced: boolean; quality: number; stars: boolean };
 /** Live file coordinates for one observation, owned by the layout model. */
@@ -56,6 +57,10 @@ export class Scene {
     private stars: THREE.Points;
     private labelLayer: HTMLDivElement;
     private labels = new Map<string, HTMLDivElement>();
+    private labelPlacements = new Map<string, Placement>();
+    private labelMeasures = new Map<string, {w:number;h:number}>();
+    private regionLabels = new Set<string>();
+    private labelLeaders: SVGPathElement;
     private resizeObserver: ResizeObserver;
     private atlas: Atlas | null = null;
     private sources: Partial<Record<Side, Source>> = {};
@@ -112,6 +117,10 @@ export class Scene {
         this.labelLayer.className = 'gd-labels';
         this.labelLayer.setAttribute('aria-hidden', 'true');
         host.appendChild(this.labelLayer);
+        const leaders = host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        leaders.setAttribute('class', 'gd-label-leaders');
+        this.labelLeaders = host.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path');
+        leaders.appendChild(this.labelLeaders); this.labelLayer.appendChild(leaders);
         // Registered before the controls so a press on a node can claim the gesture.
         this.canvas.addEventListener('pointerdown', this.pointerDown);
         this.navigation = new Navigation(this.canvas, this.cameraChanged, () => this.settings.reduced);
@@ -235,6 +244,7 @@ export class Scene {
         const prevOwner = new Map<string, number>();
         if (previous) previous.nodes.forEach((n, i) => { for (const m of n.members) prevOwner.set(n.side + m, i); });
         this.atlas = atlas; this.sources = sources; this.highlight = highlight;
+        this.regionLabels = regionalLabels(atlas.groups, atlas.nodes.filter(n => n.kind === 'file'));
         this.hovered = null; this.adjacency.clear(); this.arrowEdges.clear();
         atlas.edges.forEach((edge, i) => { for (const key of [edge.from, edge.to]) { const entries = this.adjacency.get(key) ?? []; entries.push(i); this.adjacency.set(key, entries); } });
         const validLabels = new Set([...atlas.nodes, ...atlas.groups].map(x => x.key));
@@ -529,61 +539,115 @@ export class Scene {
     }
     private label(key: string) {
         let el = this.labels.get(key);
-        if (!el) { el = this.host.ownerDocument.createElement('div'); el.className = 'gd-label'; el.appendChild(this.host.ownerDocument.createElement('span')); el.appendChild(this.host.ownerDocument.createElement('small')); this.labelLayer.appendChild(el); this.labels.set(key, el); }
+        if (!el) { el = this.host.ownerDocument.createElement('div'); el.className = 'gd-label'; el.hidden = true; el.appendChild(this.host.ownerDocument.createElement('span')); el.appendChild(this.host.ownerDocument.createElement('small')); this.labelLayer.appendChild(el); this.labels.set(key, el); }
         return el;
     }
     private drawLabels() {
         const atlas = this.atlas;
-        if (!atlas) { this.labels.forEach(l => l.hidden = true); return; }
+        if (!atlas) { this.labels.forEach(l => l.hidden = true); this.labelLeaders.setAttribute('d',''); return; }
         const sel = this.highlight.nodes, focus = sel.size > 0 || this.highlight.edges.size > 0;
-        const related = this.related;
-        type L = { key: string; x: number; y: number; text: string; count: string; cls: string; prio: number; colour: string; below: boolean };
-        const out: L[] = [];
-        const ppuAt = (i: number) => this.screen[i * 4 + 3];
-        for (const [i, g] of atlas.groups.entries()) {
-            const c = this.groupPos.subarray(i * 4, i * 4 + 4), s = this.toScreen(c[0], c[1], c[2]);
-            if (!s) continue;
-            const r = c[3] * s.ppu + 9 * s.ppu;
-            out.push({ key: g.key, x: s.x, y: s.y - r - 4, text: g.label, count: String(g.members.length), cls: 'gd-label-group', prio: 2 + (g.level + 1) * .1, colour: g.colour, below: false });
+        type L = Omit<Candidate,'w'|'h'> & {text:string;count:string;cls:string;colour:string};
+        const out:L[] = [], hard:Rect[] = [];
+        const add = (l:L) => { if(Number.isFinite(l.x) && Number.isFinite(l.y) && Number.isFinite(l.radius)) out.push(l); };
+        for (const [i,g] of atlas.groups.entries()) {
+            if(!this.regionLabels.has(g.key)) continue;
+            const c=this.groupPos.subarray(i*4,i*4+4), s=this.toScreen(c[0],c[1],c[2],false);
+            if(!s) continue;
+            const radius=(c[3]+9)*s.ppu;
+            if(radius>Math.min(this.width,this.height)*.65 || radius<18) continue;
+            add({key:g.key,x:s.x,y:s.y,radius,text:compactName(g.label),count:String(g.members.length),cls:'gd-label-group',priority:42,colour:g.colour,region:true});
         }
-        atlas.nodes.forEach((n, i) => {
-            const ppu = ppuAt(i);
-            if (!ppu) return;
-            const x = this.screen[i * 4], y = this.screen[i * 4 + 1], r = this.screen[i * 4 + 2];
-            const selected = sel.has(n.key), hovered = n.key === this.hovered, near = related.has(n.key);
-            let prio = -1;
-            if (selected || hovered) prio = 5;
-            else if (n.kind === 'community') prio = 3 + Math.min(.9, n.members.length / 200);
-            else if (near) prio = 1.5;
-            else if (!focus && !n.halo && ppu * 6 > 9) prio = .5 + Math.min(.4, n.size / 20);
-            else if (!focus && n.halo && ppu * 6 > 60) prio = .2;
-            if (prio < 0 || (!n.relevant && !selected && !hovered)) return;
-            out.push({ key: n.key, x, y: y + r + 3, text: n.label, count: n.kind === 'community' ? String(n.members.length) : '', cls: n.kind === 'community' ? 'gd-label-community' : 'gd-label-file', prio, colour: n.colour, below: true });
-            const last = out[out.length - 1];
-            if (selected) last.cls += ' is-selected'; else if (hovered) last.cls += ' is-hovered'; else if (near) last.cls += ' is-related';
+        atlas.nodes.forEach((n,i)=>{
+            const ppu=this.screen[i*4+3],x=this.screen[i*4],y=this.screen[i*4+1],r=this.screen[i*4+2];
+            if(!ppu) return;
+            const selected=sel.has(n.key), hovered=n.key===this.hovered, near=this.related.has(n.key);
+            const obstacle=r*(selected||hovered?1.8:1)+3;
+            hard.push({x:x-obstacle,y:y-obstacle,w:obstacle*2,h:obstacle*2});
+            let priority=-1;
+            if(hovered) priority=100;
+            else if(selected) priority=80;
+            else if(n.kind==='community') priority=60+Math.min(9,n.members.length/20);
+            else if(near) priority=45;
+            else if(!focus && !n.halo && ppu*6>13) priority=20+Math.min(9,n.size);
+            else if(!focus && n.halo && ppu*6>60) priority=10;
+            if(priority<0 || (!n.relevant && !selected && !hovered)) return;
+            const community=n.kind==='community';
+            add({key:n.key,x,y,radius:obstacle,text:community?compactName(n.label):n.label,count:community?String(n.members.length):'',
+                cls:(community?'gd-label-community':'gd-label-file')+(hovered?' is-hovered':selected?' is-selected':near?' is-related':''),
+                priority,colour:n.colour,region:false});
         });
-        out.sort((a, b) => b.prio - a.prio || a.text.localeCompare(b.text));
-        const placed: [number, number, number, number][] = [];
-        let count = 0;
-        const shown = new Set<string>();
-        for (const l of out) {
-            if (count >= 120) break;
-            const big = l.cls.includes('community') || l.cls.includes('group');
-            const w = (l.text.length + (l.count ? l.count.length + 2 : 0)) * (big ? 8.4 : 7.4) + 14, h = big ? 22 : 20;
-            const x0 = l.x - w / 2, y0 = l.below ? l.y : l.y - h;
-            if (x0 + w < 0 || x0 > this.width || y0 + h < 0 || y0 > this.height) continue;
-            if (l.prio < 5 && placed.some(([a, b, c, d]) => x0 < c && x0 + w > a && y0 < d && y0 + h > b)) continue;
-            placed.push([x0, y0, x0 + w, y0 + h]);
-            const el = this.label(l.key); count++; shown.add(l.key);
-            if (el.hidden) el.hidden = false;
-            const cls = 'gd-label ' + l.cls, transform = `translate(${Math.round(x0)}px,${Math.round(y0)}px)`;
-            if (el.className !== cls) el.className = cls;
-            if (el.style.transform !== transform) el.style.transform = transform;
-            if (el.style.getPropertyValue('--gd-tint') !== l.colour) el.style.setProperty('--gd-tint', l.colour);
-            if (el.firstChild!.textContent !== l.text) el.firstChild!.textContent = l.text;
-            if (el.lastChild!.textContent !== l.count) el.lastChild!.textContent = l.count;
+        // Floating UI is also occupied screen space. Use actual rectangles,
+        // not the toolbar's full (mostly empty) flex container.
+        const bounds=this.host.getBoundingClientRect();
+        for(const el of this.host.querySelectorAll<HTMLElement>(':scope > .gd-toolbar > .gd-tool-group, :scope > .gd-modebar, :scope > .gd-pin, :scope > .gd-legend-panel, :scope > .gd-dashboard')) {
+            if(el.hidden || !el.getClientRects().length) continue;
+            const r=el.getBoundingClientRect();
+            if(r.width && r.height) hard.push({x:r.left-bounds.left-4,y:r.top-bounds.top-4,w:r.width+8,h:r.height+8});
         }
-        for (const [key, el] of this.labels) if (!shown.has(key) && !el.hidden) el.hidden = true;
+        out.sort((a,b)=>b.priority-a.priority || Number(this.labelPlacements.has(b.key))-Number(this.labelPlacements.has(a.key)) || a.key.localeCompare(b.key));
+        // Bound measurement work before placement on very large exports.
+        const candidates=out.slice(0,Math.min(360,Math.max(32,Math.ceil(this.width*this.height/1800))));
+        if(this.labelMeasures.size>4096) this.labelMeasures.clear();
+        const prepared=new Map<string,{l:L;el:HTMLDivElement;signature:string}>();
+        const misses=new Map<string,HTMLDivElement>();
+        // First write text and styles, then read actual DOM bounds in one batch.
+        for(const l of candidates) {
+            const el=this.label(l.key), cls='gd-label '+l.cls, signature=JSON.stringify([cls,l.text,l.count]);
+            if(el.className!==cls) el.className=cls;
+            if(el.firstChild!.textContent!==l.text) el.firstChild!.textContent=l.text;
+            if(el.lastChild!.textContent!==l.count) el.lastChild!.textContent=l.count;
+            if(el.style.getPropertyValue('--gd-tint')!==l.colour) el.style.setProperty('--gd-tint',l.colour);
+            if(!this.labelMeasures.has(signature) && !misses.has(signature)) { el.hidden=false; el.classList.add('gd-label-measure'); misses.set(signature,el); }
+            prepared.set(l.key,{l,el,signature});
+        }
+        for(const [signature,el] of misses) { const w=el.offsetWidth,h=el.offsetHeight; if(w>0 && h>0) this.labelMeasures.set(signature,{w,h}); }
+        for(const el of misses.values()) el.classList.remove('gd-label-measure');
+        const measured=[...prepared.values()].flatMap(({l,signature})=>{ const size=this.labelMeasures.get(signature); return size?[{...l,...size}]:[]; });
+        const edges=measured.length?this.labelEdges():[];
+        const placements=placeLabels(measured,hard,edges,this.width,this.height,this.labelPlacements);
+        this.labelPlacements=placements;
+        const lines:string[]=[];
+        for(const [key,el] of this.labels) {
+            const p=placements.get(key);
+            if(!prepared.has(key)) { el.remove(); this.labels.delete(key); continue; }
+            if(!p) { el.hidden=true; continue; }
+            el.hidden=false;
+            const transform=`translate(${p.x}px,${p.y}px)`;
+            if(el.style.transform!==transform) el.style.transform=transform;
+            if(p.leader) { const {x,y,X,Y}=p.leader; lines.push(`M${x.toFixed(1)} ${y.toFixed(1)}L${X.toFixed(1)} ${Y.toFixed(1)}`); }
+        }
+        const d=lines.join(' ');
+        if(this.labelLeaders.getAttribute('d')!==d) this.labelLeaders.setAttribute('d',d);
+    }
+    /** Sample the displayed Bezier paths in camera space. Six segments are
+     * sufficient for annotation obstruction estimates (not semantic evidence). */
+    private labelEdges():Segment[] {
+        const atlas=this.atlas!;
+        const camera=this.navigation.camera, view=camera.matrixWorldInverse, projection=camera.projectionMatrix;
+        const A=new THREE.Vector3(), B=new THREE.Vector3(), C=new THREE.Vector3(), P=new THREE.Vector3();
+        const perspective=camera instanceof THREE.PerspectiveCamera, H=this.height,W=this.width;
+        const ppu=(v:THREE.Vector3)=>projection.elements[5]*.5*H/(perspective?-v.z:1);
+        const result:Segment[]=[];
+        for(const e of atlas.edges) {
+            const a=this.nodeIndex.get(e.from)!,b=this.nodeIndex.get(e.to)!;
+            A.fromArray(this.pos,a*3).applyMatrix4(view); B.fromArray(this.pos,b*3).applyMatrix4(view);
+            const pa=ppu(A),pb=ppu(B);
+            if(pa<=0 || pb<=0) continue;
+            const dx=B.x-A.x,dy=B.y-A.y,dz=B.z-A.z,len=Math.hypot(dx,dy,dz),xy=Math.hypot(dx,dy);
+            C.copy(A).add(B).multiplyScalar(.5);
+            C.x+=xy>1e-5?-dy/xy*len*.13:0; C.y+=xy>1e-5?dx/xy*len*.13:len*.13;
+            const trim=(i:number,p:number,extra:number)=>{const n=atlas.nodes[i];return Math.min(.45,(coreRadiusPx(n.size,p,n.kind==='community',n.halo&&!n.ghost,this.shortSide)*1.2+extra)/p/Math.max(len,1e-3));};
+            const t0=trim(a,pa,2),t1=1-trim(b,pb,3);
+            let x=0,y=0;
+            for(let j=0;j<=6;j++) {
+                const t=t0+(t1-t0)*j/6,u=1-t;
+                P.copy(A).multiplyScalar(u*u).addScaledVector(C,2*u*t).addScaledVector(B,t*t).applyMatrix4(projection);
+                const X=(P.x*.5+.5)*W,Y=(.5-P.y*.5)*H;
+                if(j && [x,y,X,Y].every(Number.isFinite) && Math.max(x,X)>=0 && Math.min(x,X)<=W && Math.max(y,Y)>=0 && Math.min(y,Y)<=H) result.push({x,y,X,Y});
+                x=X;y=Y;
+            }
+        }
+        return result;
     }
     private toScreen(x: number, y: number, z: number, cull = true) {
         const v = new THREE.Vector3(x, y, z).applyMatrix4(this.navigation.camera.matrixWorldInverse), c = v.clone().applyMatrix4(this.navigation.camera.projectionMatrix);

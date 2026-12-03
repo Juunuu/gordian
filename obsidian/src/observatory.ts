@@ -308,6 +308,7 @@ export class ObservatoryView extends ItemView implements Host {
         this.legendKey = key;
         l.replaceChildren();
         l.hidden = !this.prefs.legend || !this.atlas;
+        this.scene?.invalidate();
         if (l.hidden) return;
         const row = (swatch: string, text: string) => { const r = el(l, 'div', 'gd-legend-row'); el(r, 'span', 'gd-swatch ' + swatch); el(r, 'span', undefined, text); };
         if (this.mode === 'delta') {
@@ -358,7 +359,7 @@ export class ObservatoryView extends ItemView implements Host {
         }
         return { nodes, edges: new Set() };
     }
-    private applyHighlight() { this.scene?.setHighlight(this.keysFor(this.target)); this.sidebar.select(targetKey(this.target)); this.legendUpdate(); }
+    private applyHighlight() { this.scene?.setHighlight(this.keysFor(this.target)); this.sidebar.select(targetKey(this.target)); this.legendUpdate(); this.scene?.invalidate(); }
     /** Select an object: highlight it in the map and open its dashboard. */
     selectTarget(t: Target) {
         if (!sameTarget(t, this.target)) this.save();

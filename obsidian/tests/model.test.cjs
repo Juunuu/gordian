@@ -213,6 +213,39 @@ test('semantic disclosure opens compact or broad groups before oversized cores, 
     assert.ok(sameCut(opened,new Set(['child','a'])));
     assert.ok(!sameCut(opened,new Set(['a'])));
 });
+test('cartographic labels avoid nodes, other labels and busy edges and retain stable placements', () => {
+    const {placeLabels,intersects,crossing,compactName,regionalLabels}=require(path.join(process.env.COMPILED,'labels.js'));
+    const c=(key,x,y,priority=20)=>({key,x,y,radius:12,w:86,h:18,priority,region:false});
+    const hard=[{x:86,y:86,w:28,h:28},{x:65,y:119,w:75,h:27}];
+    const edges=[{x:10,y:68,X:290,Y:68},{x:10,y:72,X:290,Y:72}];
+    const candidates=[c('a',100,100,100),c('b',180,100),c('c',245,120)];
+    const first=placeLabels(candidates,hard,edges,320,240,new Map());
+    assert.ok(first.has('a'));
+    assert.ok(first.size>=2);
+    for(const [key,p] of first) {
+        assert.ok(hard.every(r=>!intersects(p,r)));
+        assert.ok(p.x>=4&&p.y>=4&&p.x+p.w<=316&&p.y+p.h<=236);
+        for(const [other,q] of first) if(key!==other) assert.ok(!intersects(p,q));
+    }
+    assert.deepEqual(placeLabels([...candidates].reverse(),hard,edges,320,240,first),first);
+    assert.ok(!placeLabels([c('hidden',100,100)], [{x:0,y:0,w:320,h:240}],[],320,240,new Map()).size);
+    assert.equal(crossing({x:0,y:5,X:20,Y:5},{x:5,y:0,w:10,h:10}),10);
+    assert.equal(crossing({x:0,y:20,X:20,Y:20},{x:5,y:0,w:10,h:10}),0);
+    assert.equal(compactName('workspace · Mixed modules'),'Mixed modules');
+    assert.equal(compactName('obsidian · src'),'obsidian · src');
+    const groups=[{key:'parent',side:'after',level:1,members:['a','b','c','d']},{key:'child',side:'after',level:0,members:['a','b','c','d']}];
+    assert.deepEqual(regionalLabels(groups,['a','b','c','d'].map(id=>({id,side:'after'}))),new Set(['child']));
+});
+test('annotation density and explicit priority never force a collision',()=>{
+    const {placeLabels,intersects}=require(path.join(process.env.COMPILED,'labels.js'));
+    const candidates=Array.from({length:80},(_,i)=>({key:String(i),x:20+i%10*30,y:20+Math.floor(i/10)*25,radius:5,w:55,h:16,priority:i===79?100:20,region:false}));
+    const p=placeLabels(candidates,[],[],320,240,new Map());
+    assert.ok(p.size>0&&p.size<80);
+    assert.ok(p.has('79'));
+    const boxes=[...p.values()];
+    assert.ok(boxes.every((a,i)=>boxes.slice(i+1).every(b=>!intersects(a,b))));
+    assert.ok(boxes.reduce((n,r)=>n+r.w*r.h,0)<=320*240*.10+55*16);
+});
 test('source totals distinguish missing, partial and zero', () => {
     assert.deepEqual(M.sourceLines([{lines: null}]), {lines: null, unavailable: 1});
     assert.deepEqual(M.sourceLines([{lines: 0}]), {lines: 0, unavailable: 0});
