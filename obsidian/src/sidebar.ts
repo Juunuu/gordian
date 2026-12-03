@@ -128,6 +128,11 @@ export class Sidebar {
                 el(section, 'p', 'gd-note', `${report.status.replace(/_/g, ' ')} · ${fmt(report.coverage.resolution_unresolved ?? null)} unresolved · ${report.omitted_units.length} omitted scopes`);
             }
         }
+        for (const [name, report] of Object.entries(o.facts.boundary_resolution ?? {})) {
+            const section = details(cov, M.kindName(name)+' boundary coverage');
+            const c = report.coverage;
+            el(section, 'p', 'gd-note', `${fmt(c.considered)} considered · ${fmt(c.contract)} contracts · ${fmt(c.indirect)} indirect · ${fmt(c.unresolved)} unresolved`);
+        }
         const tech = details(this.body, 'Technical details');
         const dl = el(tech, 'dl', 'gd-kv');
         for (const [k, v] of [['Snapshot', o.facts.snapshot_fingerprint], ['Analysis', o.facts.analysis_id], ['Audit', o.facts.audit_id ?? 'none'], ['Export catalog', this.host.store?.generation ?? '—'], ['Partition levels', String(o.facts.levels.length)], ['Algorithm', String(o.facts.analysis_config.algorithm ?? '—')]]) { el(dl, 'dt', undefined, k); el(dl, 'dd', 'gd-mono', v); }

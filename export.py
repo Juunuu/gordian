@@ -93,6 +93,11 @@ class Package:
                               available=f['available'],roles=classify(f,ev.contexts),modules=sorted(modules.get(i,())),note=notes.get(i),source=source,
                               relations=len(ev.by_file.get(i,())),entities=len(ev.entities_by_file.get(i,())),**{k:node[k] for k in ('status','isolated','active_contexts')}))
         pairs = [dict(source=e['source'],target=e['target'],kinds=e['kinds'],contexts=e['contexts'],count=len(e['evidence'])) for e in graph['edges']]
+        if snapshot.get('boundary_resolution'):
+            for p,e in zip(pairs,graph['edges']):
+                kinds=sorted({name for i in e['evidence']
+                    if (name:=ev.relations[i]['evidence'].get('metadata',{}).get('boundary_resolver'))})
+                if kinds: p['boundaries']=kinds
         # Index pages for an exact selected pair, all captured records touching a
         # file/entity (explicit enrichment), and the local definition inventory.
         pages = {}
@@ -135,7 +140,7 @@ class Package:
                     analysis_config={k:analysis[k] for k in ('algorithm','dependency_version','weighting','resolution','seed')},
                     audit_config=audit['parameters'] if audit else None,producers=snapshot['producers'],contexts=sorted(snapshot['contexts'],key=lambda r:r['id']),
                     coverage={k:snapshot[k] for k in ('status','coverage','diagnostics','limitations','omitted_units')},
-                    capture_selection=snapshot['selection'],revision=(snapshot.get('provenance') or {}).get('revision')))
+                    boundary_resolution=snapshot.get('boundary_resolution',{}),capture_selection=snapshot['selection'],revision=(snapshot.get('provenance') or {}).get('revision')))
         return dict(snapshot_fingerprint=fp,projection=graph['parameters'],analysis_id=aid,audit_id=digest(audit) if audit else None,
                     level=level,overview=overview,tables=tables)
 

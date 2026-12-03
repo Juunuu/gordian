@@ -382,6 +382,7 @@ export class Dashboard {
         C.hero(body, [{ label: 'Relationship records', value: fmt(p.count) }, { label: 'Kinds', value: fmt(p.kinds.length), hint: p.kinds.map(M.kindName).join(', ') }, { label: 'Observation contexts', value: fmt(p.contexts.length) }]);
         const chips = el(body, 'div', 'gd-chips');
         for (const k of p.kinds) el(chips, 'span', 'gd-chip is-plain', M.kindName(k));
+        if (p.boundaries?.length) el(body, 'p', 'gd-note', 'Integration boundary: '+p.boundaries.map(M.kindName).join(', ')+' · counts include all records in this pair.');
         const ctx = details(body, `Observation contexts (${p.contexts.length})`);
         const ul = el(ctx, 'ul', 'gd-bullets'); for (const c of p.contexts) el(ul, 'li', undefined, M.contextName(o.contexts.get(c)));
         const ev = this.section(body, 'Relationship records', 'Each record is one static observation in the captured source.');
@@ -422,9 +423,21 @@ export class Dashboard {
                 if (file) { el(b, 'span', 'gd-faint', M.fileName(file)); b.addEventListener('click', () => this.push(() => this.entity(o, e, file))); } else b.disabled = true;
             });
         }
+        const metadata = r.evidence?.metadata;
+        if (typeof metadata?.boundary_resolver === 'string') {
+            const section = this.section(body, 'Integration contract');
+            this.kv(section, [['Mechanism', M.kindName(metadata.boundary_resolver)], ['Selector', typeof metadata.selector === 'string' ? metadata.selector : 'Not statically known'], ['Binding', typeof metadata.binding === 'string' ? metadata.binding : 'Not statically known']]);
+            for (const [key, ref] of Object.entries(r.evidence?.references ?? {})) {
+                if (key.startsWith('destination_context_') && ref.table === 'contexts') el(section, 'p', 'gd-note', 'Destination: '+M.contextName(o.contexts.get(ref.id)));
+            }
+        }
         const src = this.section(body, 'Source');
         const row = el(src, 'div', 'gd-row');
         for (const [name, site] of [['Occurrence', r.site], ['Target definition', r.target_site]] as const) { const sf = siteFile(site), file = sf ? o.files.get(sf) : undefined; if (file?.source) button(row, { label: `View ${name.toLowerCase()} source`, icon: 'file-code', text: name, action: () => this.push(() => this.source(o, file, site)) }); }
+        for (const [name, site] of Object.entries(r.evidence?.locations ?? {})) {
+            const sf = siteFile(site), file = sf ? o.files.get(sf) : undefined;
+            if (file?.source) button(row, { label: 'View '+name.replace(/_/g,' '), icon: 'file-code', text: name.replace(/_/g,' '), action: () => this.push(() => this.source(o,file,site)) });
+        }
         el(body, 'p', 'gd-note', 'Static observation. Derived locations and unresolved sites are not runtime traces.');
         const tech = details(body, 'Technical details');
         this.kv(tech, [['Record reference', r.id], ['Owner entity', r.owner ?? '—'], ['Target entity', r.target ?? '—']]);

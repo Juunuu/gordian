@@ -130,6 +130,10 @@ export class ObservatoryView extends ItemView implements Host {
             el(b, 'h4', undefined, 'Languages');
             for (const lang of allLanguages(this.obs)) check(b, languageName(lang), this.state.languages?.has(lang) ?? true, v => { this.save(); this.state.languages ??= new Set(allLanguages(this.obs)); v ? this.state.languages.add(lang) : this.state.languages.delete(lang); this.render(); });
         }
+        if (Object.values(this.obs).some(o => Object.keys(o.facts.boundary_resolution ?? {}).length)) {
+            el(b, 'h4', undefined, 'Integration boundaries');
+            check(b, 'Only pairs with boundary evidence', !!this.state.integrationOnly, v => { this.save(); this.state.integrationOnly = v; this.render(); }, 'Display filter only; pair counts include all selected relationship records');
+        }
         el(b, 'h4', undefined, 'Scope');
         check(b, 'Files outside the analysed build', this.state.includeInactive, v => { this.save(); this.state.includeInactive = v; this.render(); }, 'Captured but not compiled in any analysed target');
         check(b, 'Show every file', this.state.allFiles, v => { this.save(); this.state.allFiles = v; this.render(); }, 'Expand all communities');
@@ -305,6 +309,7 @@ export class ObservatoryView extends ItemView implements Host {
             } else row('is-colour', 'Colour — community');
             row('is-size', this.state.size === 'lines' ? 'File size — lines of code · cluster size — files' : 'Cluster size — number of files');
             row('is-taper', 'Lines widen toward the file depended on');
+            if (Object.values(this.obs).some(o => Object.keys(o.facts.boundary_resolution ?? {}).length)) row('is-integration', 'Integration boundary (static contract)');
         }
         if (this.target) { row('is-out', 'Depends on (selected)'); row('is-in', 'Depended on by (selected)'); }
         button(l, { label: 'Hide legend', icon: 'x', text: null, cls: 'gd-quiet gd-legend-close', action: () => { this.prefs.legend = false; this.savePrefs(); this.legendUpdate(); } });

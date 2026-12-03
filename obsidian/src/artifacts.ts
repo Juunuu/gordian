@@ -29,6 +29,7 @@ export type Pair = {
     kinds: string[];
     contexts: string[];
     count: number;
+    boundaries?: string[];
 };
 export type Community = {
     id: string;
@@ -67,6 +68,7 @@ export type Overview = {
     audit_config: Record<string, unknown> | null;
     contexts: Context[];
     producers: Record<string, unknown>;
+    boundary_resolution?: Record<string, {version: number; producers: string[]; coverage: {considered: number; contract: number; indirect: number; unresolved: number}}>;
     coverage: {
         status: string;
         limitations: string[];
@@ -134,6 +136,7 @@ export type EvidenceRow = {
     site: unknown;
     target_site: unknown;
     resolution: string;
+    evidence?: {metadata?: Record<string,unknown>; references?: Record<string,{table:string; id:string}>; locations?: Record<string,unknown>};
     [k: string]: unknown;
 };
 export type EntityRow = {
@@ -214,10 +217,17 @@ export function validateOverview(o: Overview, d: Pick<Descriptor, 'snapshot_fing
         invariant(f.source === null || (safePath(f.source) && f.source.endsWith('/sources/' + f.id) && f.sha256 !== null && f.available), 'Invalid source locator');
         files.set(f.id, f);
     }
+    const boundaryReports = o.boundary_resolution ?? {};
+    for (const [name,r] of Object.entries(boundaryReports)) {
+        invariant(!!name && integer(r.version) && r.version > 0 && strings(r.producers) && unique(r.producers) && r.producers.every(p => Object.hasOwn(o.producers,p)), 'Invalid boundary resolver');
+        const c = r.coverage;
+        invariant(c && [c.considered,c.contract,c.indirect,c.unresolved].every(n => integer(n) && n >= 0) && c.considered === c.contract+c.indirect+c.unresolved, 'Invalid boundary coverage');
+    }
     const pairs = new Set<string>(), incident = new Set<string>();
     for (const p of o.pairs) {
         const key = pairKey(p.source, p.target);
         invariant(files.has(p.source) && files.has(p.target) && p.source !== p.target && !pairs.has(key) && integer(p.count) && p.count > 0 && strings(p.kinds) && p.kinds.length > 0 && strings(p.contexts) && p.contexts.every(c => contexts.has(c) && (o.projection.contexts === null || o.projection.contexts.includes(c))), 'Invalid directed pair');
+        invariant(p.boundaries === undefined || (strings(p.boundaries) && unique(p.boundaries) && p.boundaries.every(k => p.kinds.includes(k) && Object.hasOwn(boundaryReports,k))), 'Invalid pair boundary evidence');
         pairs.add(key);
         incident.add(p.source);
         incident.add(p.target);

@@ -380,3 +380,7 @@ button.gd-rank-row { cursor: pointer; }
 }
 @container (max-width: 1500px) { .gd-stage:has(> .gd-dashboard:not([hidden])) .gd-legend-panel { display: none; } }
 @media (prefers-reduced-motion: reduce) { .gd-dashboard, .gd-orbit span { animation: none; } }
+
+/* Integration evidence, distinct from historical dashed removals. */
+.gd-swatch.is-integration { background: #2dd4bf; }
+.gd-light .gd-swatch.is-integration { background: #087d73; }

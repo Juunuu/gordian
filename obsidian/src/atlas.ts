@@ -27,6 +27,7 @@ export type VisibleEdge = {
     pairs: { side: Side; pair: Pair }[];
     status: string;
     relevant: boolean;
+    boundary: boolean;
     /** Sum of canonical relationship records over the aggregated pairs. */
     evidence: number;
 };
@@ -53,6 +54,7 @@ export type CutState = {
     includeInactive: boolean;
     scope: Set<string> | null;
     boundaryOnly: boolean;
+    integrationOnly?: boolean;
     size: 'uniform' | 'lines';
     allFiles: boolean;
 };
@@ -115,13 +117,15 @@ export function buildCut(o: Overview, state: CutState, side: Side = 'after', mem
     const edges = new Map<string, VisibleEdge>();
     let internal = 0, hidden = 0;
     for (const p of o.pairs) {
+        if (state.integrationOnly && !p.boundaries?.length) { hidden++; continue; }
         const from = representatives.get(p.source), to = representatives.get(p.target);
         if (!from || !to) { hidden++; continue; }
         if (from === to) { internal++; continue; }
         const k = pairKey(from, to);
         let e = edges.get(k);
-        if (!e) { e = { key: k, from, to, pairs: [], status: 'observed', relevant: false, evidence: 0 }; edges.set(k, e); }
+        if (!e) { e = { key: k, from, to, pairs: [], status: 'observed', relevant: false, boundary: false, evidence: 0 }; edges.set(k, e); }
         e.pairs.push({ side, pair: p });
+        e.boundary ||= !!p.boundaries?.length;
         e.evidence += p.count;
         const a = state.scope?.has(p.source) ?? false, b = state.scope?.has(p.target) ?? false;
         e.relevant ||= !state.scope || (state.boundaryOnly ? a !== b : a || b);
@@ -157,6 +161,7 @@ export function buildDelta(before: Overview, after: Overview, c: Comparison, sta
             if (!s) continue;
             total++;
             const p = pairs.get(pairKey(...s))!;
+            if (state.integrationOnly && !p.boundaries?.length) { hidden++; continue; }
             const x = keys.get(p.source), y = keys.get(p.target);
             if (!x || !y) { hidden++; continue; }
             from = x; to = y;
@@ -165,7 +170,7 @@ export function buildDelta(before: Overview, after: Overview, c: Comparison, sta
             const m = scope?.has(p.source) ?? false, n = scope?.has(p.target) ?? false;
             relevance ||= !scope || (state.boundaryOnly ? m !== n : m || n);
         }
-        if (from && to && ps.length) edges.push({ key: 'delta:' + (r.before ? pairKey(...r.before) : '-') + ':' + (r.after ? pairKey(...r.after) : '-'), from, to, pairs: ps, status: r.status, relevant: relevance, evidence });
+        if (from && to && ps.length) edges.push({ key: 'delta:' + (r.before ? pairKey(...r.before) : '-') + ':' + (r.after ? pairKey(...r.after) : '-'), from, to, pairs: ps, status: r.status, relevant: relevance, boundary: ps.some(x => !!x.pair.boundaries?.length), evidence });
     }
     return { nodes: [...nodes.values()], edges, groups: [], internal: 0, hidden, total, mode: 'delta' };
 }

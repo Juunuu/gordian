@@ -428,6 +428,7 @@ export class Scene {
         const e = atlas.edges.length, base = Math.min(.55, Math.max(.13, .62 / Math.sqrt(Math.max(1, e) / 140)));
         const A = this.edges.attrs.iColorA.array as Float32Array, B = this.edges.attrs.iColorB.array as Float32Array, W = this.edges.attrs.iWidth.array as Float32Array, AL = this.edges.attrs.iAlpha.array as Float32Array;
         const slate = new THREE.Color(light ? '#4b5b75' : '#8296bd');
+        const integration = new THREE.Color(light ? '#087d73' : '#2dd4bf');
         const edgeStyle = (x: VisibleEdge, i: number) => {
             const a = atlas.nodes[this.nodeIndex.get(x.from)!], b = atlas.nodes[this.nodeIndex.get(x.to)!];
             const out = sel.has(x.from) && !sel.has(x.to), inn = sel.has(x.to) && !sel.has(x.from), inside = sel.has(x.from) && sel.has(x.to);
@@ -438,6 +439,7 @@ export class Scene {
             let width = aggregate ? 1.5 + Math.min(4.5, Math.log2(x.pairs.length) * .8) : 1.1 + Math.min(2.4, Math.log2(1 + x.evidence) * .3);
             let alpha = x.relevant ? base * (aggregate ? 1.25 : 1) : base * .22;
             if (atlas.mode === 'delta') { this.tint(STATUS[x.status] ?? '#a5adc0', col); col2.copy(col); if (historical) { alpha = Math.max(alpha, .8); width += .8; } else alpha *= .35; }
+            else if (x.boundary) { col.copy(integration); col2.copy(integration); alpha = Math.max(alpha, x.relevant ? .62 : .16); width += .6; }
             else { this.tint(a.colour, col).lerp(slate, .5); this.tint(b.colour, col2).lerp(slate, .3); }
             if (hot || hovered) {
                 const c = chosenEdges.has(x.key) ? (light ? OUT_L : OUT) : inside ? (light ? INTERNAL_L : INTERNAL) : (out || (hovered && x.from === hover)) ? (light ? OUT_L : OUT) : (light ? IN_L : IN);
