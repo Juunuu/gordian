@@ -6,8 +6,11 @@ import ts from 'typescript';
 
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const cpCompare = (a,b) => {
-    const x = Array.from(a, c => c.codePointAt(0)), y = Array.from(b, c => c.codePointAt(0));
-    for (let i=0;i<Math.min(x.length,y.length);i++) if (x[i]!==y[i]) return x[i]-y[i];
+    // Ordinary ASCII keys need no code-point allocation; supplementary keys
+    // must sort like Python, not in JavaScript UTF-16 code-unit order.
+    if(!/[\uD800-\uDFFF]/.test(a+b)) return a<b?-1:a>b?1:0;
+    const x=Array.from(a,c=>c.codePointAt(0)), y=Array.from(b,c=>c.codePointAt(0));
+    for(let i=0;i<Math.min(x.length,y.length);i++) if(x[i]!==y[i]) return x[i]-y[i];
     return x.length-y.length;
 };
 export function canonical(value) {
@@ -82,7 +85,21 @@ export function discover(root) {
     }
     const initial=walk();
     const projects=new Map();
-    const sys={...ts.sys,readFile,getCurrentDirectory:()=>root,onUnRecoverableConfigFileDiagnostic:d=>diagnostics.push(d)};
+    // Freeze compiler resolution probes as well as reads. A newly installed
+    // dependency or changed symlink must not create a mixed observation.
+    const probes=new Map(), sys={...ts.sys,readFile,getCurrentDirectory:()=>root,onUnRecoverableConfigFileDiagnostic:d=>diagnostics.push(d)};
+    for(const op of ['fileExists','directoryExists','getDirectories','readDirectory','realpath']) {
+        if(!ts.sys[op]) continue;
+        sys[op]=(...args)=>{
+            const key=JSON.stringify([op,args]);
+            let observed=probes.get(key);
+            if(!observed) {
+                const value=ts.sys[op](...args);
+                observed={op,args,value};probes.set(key,observed);
+            }
+            return Array.isArray(observed.value)?[...observed.value]:observed.value;
+        };
+    }
     function config(p) {
         p=abs(p);
         if(projects.has(p)) return projects.get(p);
@@ -97,9 +114,10 @@ export function discover(root) {
         return entry;
     }
     for(const p of initial) if(/(?:^|[\\/])[tj]sconfig\.json$/.test(p)) config(p);
-    const inventory=walk().filter(source);
+    const inventoryState=walk();
+    const inventory=inventoryState.filter(source);
     for(const p of inventory) readFile(p);
-    const manifests=initial.filter(p=>path.basename(p)==='package.json').sort((a,b)=>b.length-a.length||cpCompare(a,b));
+    const manifests=inventoryState.filter(p=>path.basename(p)==='package.json').sort((a,b)=>b.length-a.length||cpCompare(a,b));
     for(const p of manifests) readFile(p);
     const packageOf=p=>manifests.find(m=>inside(path.dirname(m),p))??null;
     const packageSettings=scope=>Object.fromEntries(manifests.filter(m=>inside(scope,m)||inside(path.dirname(m),scope)).map(m=>{
@@ -135,13 +153,15 @@ export function discover(root) {
     function stable() {
         for(const [p,c] of captured) if(hash(fs.readFileSync(p))!==c.sha256) throw Error('Compiler input changed: '+logical(p));
         for(const p of failed) if(fs.existsSync(p)&&fs.statSync(p).isFile()&&!omitted.some(o=>o.scope===logical(p))) throw Error('Compiler input appeared: '+logical(p));
-        if(canonical(walk().filter(source))!==canonical(inventory)) throw Error('Workspace inventory changed during extraction');
+        for(const {op,args,value} of probes.values()) if(JSON.stringify(ts.sys[op](...args))!==JSON.stringify(value)) throw Error('Compiler resolution inputs changed during extraction: '+op);
+        if(canonical(walk())!==canonical(inventoryState)) throw Error('Workspace inventory changed during extraction');
     }
     function program(entry) {
         const {options,fileNames,projectReferences}=entry.parsed;
         const host=ts.createCompilerHost(options,true);
         host.getCurrentDirectory=()=>root;
         host.readFile=readFile;
+        for(const op of ['fileExists','directoryExists','getDirectories','readDirectory','realpath']) if(sys[op]) host[op]=sys[op];
         host.writeFile=()=>{throw Error('Frontend never emits compiler output');};
         host.useSourceOfProjectReferenceRedirect=()=>true;
         return ts.createProgram({rootNames:fileNames,options,projectReferences,host});
@@ -153,5 +173,6 @@ export function discover(root) {
         if(owned) try { owned=inside(root,fs.realpathSync(p)); } catch {}
         ownership.set(p,owned);return owned;
     };
-    return {root,logical,readFile,captured,inventory,projects,diagnostics,omitted,packageName,packageSettings,normalize,stable,program,workspace,excluded};
+    const generated=p=>[...excluded].some(d=>inside(d,p))||slash(path.relative(root,p)).split('/').some(x=>['dist','build','out','target','.build','.next','.nuxt'].includes(x));
+    return {root,logical,readFile,captured,inventory,projects,diagnostics,omitted,packageName,packageSettings,normalize,stable,program,workspace,generated};
 }
