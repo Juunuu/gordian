@@ -35,3 +35,9 @@ Gordian makes architectural complexity visible. It must not become an example of
 - [CONTRACT.md](CONTRACT.md) defines the only semantic boundary. No core, export or Observatory module imports or interprets a frontend. Native relationship kinds, configuration, qualified names, source roles and diagnostics are produced by the frontend. Common facets, context identity and typed references are validated by the core.
 - Keep the Rust producer under frontends/rust; other producers are independent executables. No new native kind requires a core change. Do not add schema-2 migration or fallback paths.
 - Preserve all Rust evidence and native oracles. Validate an independent non-Rust multi-producer bundle through every offline operation and the Observatory, with frontend code physically absent. New fixtures are not evidence of native correctness; report native and Bawi verification separately.
+
+## P7 boundary
+
+- ECMAScript uses the pinned TypeScript Compiler API in a finite independent process; no custom semantic resolver, language server, inspected-project script execution or automatic dependency installation. Its Python entry point only invokes Node and verifies the canonical bundle before publication.
+- Distinguish static targets, signature/type contracts, indirect operations and failed resolution. Retain alternate declaration locations without guessing an implementation. Convert UTF-16 spans to UTF-8 byte offsets once per source; verify captured bytes and resolution inputs. Inventory and compiler membership are independent; dependency declarations and generated outputs must not become workspace implementation.
+- Schema 3 and the core remain producer-independent. With multiple frontends, select one explicitly. Validate real ECMAScript observations through all offline operations and the existing Observatory loader; do not change its rendering to accommodate a language.
