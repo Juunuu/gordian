@@ -17,32 +17,6 @@ from audit import discover, validate_audit, SORTS, SEAM_SORTS
 
 HERE=Path(__file__).resolve().parent
 
-def extract(a, options):
-    root=a.workspace.resolve(); output=a.output.resolve()
-    require(not output.exists() and not output.is_relative_to(root),'Output must be fresh and outside the workspace')
-    if a.frontend is None:
-        installed=sorted((HERE/'frontends').glob('*/extract.py'))
-        require(len(installed)==1,'Select an installed frontend or executable using --frontend')
-        a.frontend=str(installed[0])
-    frontend=Path(a.frontend).expanduser()
-    if not frontend.is_file():
-        require(a.frontend.isidentifier(),'Invalid frontend name or executable path')
-        frontend=HERE/'frontends'/a.frontend/'extract.py'
-    require(frontend.is_file(),'Frontend unavailable: '+a.frontend)
-    command=([sys.executable,str(frontend.resolve())] if frontend.suffix=='.py' else [str(frontend.resolve())])
-    output.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.gordian-extract-',dir=output.parent) as temp:
-        bundle=Path(temp)/'bundle'
-        subprocess.run([*command,str(root),'--output',str(bundle),*options],check=True)
-        snapshot,paths=load_bundle(bundle)
-        graph=project(snapshot)
-        write_vault(bundle/'vault',snapshot,graph,paths)
-        require(not output.exists(),'Output appeared during extraction')
-        bundle.rename(output)
-    print(f'{len(graph["nodes"])} notes; {len(graph["edges"])} directed workspace dependencies; {len(snapshot["relationships"])} evidence records.')
-    print(f'Vault: {output / "vault"}')
-
-
 def selection(a):
     return dict(lens=a.lens or 'combined', contexts=a.context, kinds=a.kind)
 
@@ -258,7 +232,11 @@ def main():
     p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest='command',required=True)
     e=sub.add_parser('extract',help='Build a native semantic snapshot and Obsidian vault')
     e.add_argument('workspace',type=Path);e.add_argument('--output',type=Path,required=True)
-    e.add_argument('--frontend',help='Installed frontend name or executable path')
+    e.add_argument('--frontend',help='Select a single frontend name or executable (default: discover)')
+    e.add_argument('--frontend-option',action='append',default=[],help='Route one argument to a discovered frontend: NAME=ARG')
+    m=sub.add_parser('compose',help='Compose named independent bundles with a shared logical root')
+    m.add_argument('bundles',nargs='+',help='CAPTURE=PATH')
+    m.add_argument('--output',type=Path,required=True)
     v=sub.add_parser('verify',help='Validate a snapshot, source bundle and file graph')
     v.add_argument('snapshot',type=Path);v.add_argument('--analysis',type=Path);v.add_argument('--audit',type=Path)
     c=sub.add_parser('contexts',help='List captured observation context IDs');c.add_argument('snapshot',type=Path)
@@ -302,7 +280,12 @@ def main():
     a,options=p.parse_known_args()
     if options and a.command!='extract': p.error('unrecognized arguments: '+' '.join(options))
     try:
-        if a.command=='extract': extract(a,options)
+        if a.command=='extract':
+            from capture import extract
+            extract(a.workspace,a.output,a.frontend,options,a.frontend_option)
+        elif a.command=='compose':
+            from capture import compose
+            compose(a.bundles,a.output)
         elif a.command=='verify': verify(a)
         elif a.command=='analyse': run_analysis(a)
         elif a.command=='audit': run_audit(a)

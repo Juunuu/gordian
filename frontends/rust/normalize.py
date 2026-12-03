@@ -50,8 +50,9 @@ def inside(path, root):
 
 
 class RustSnapshot:
-    def __init__(self, root, metadata, units, omitted, facts, selection):
+    def __init__(self, root, metadata, units, omitted, facts, selection, repository_root=None):
         self.root = Path(root).resolve()
+        self.repository_root = Path(repository_root).resolve() if repository_root is not None else self.root
         self.metadata, self.units, self.omitted, self.selection = metadata, units, omitted, selection
         self.crates = {}
         self.unit_by_hir = {}
@@ -137,11 +138,11 @@ class RustSnapshot:
         for directory,pkg in self.packages:
             if (r:=inside(path,directory)) is not None:
                 if directory in self.member_roots:
-                    if (rr:=inside(path,self.root)) is not None: return 'workspace/'+rr.as_posix()
+                    if (rr:=inside(path,self.repository_root)) is not None: return 'workspace/'+rr.as_posix()
                     return 'member/'+pkg['name']+'-'+digest([pkg['name'],pkg['version'],pkg.get('source')])[:12]+'/'+r.as_posix()
                 # Cargo source IDs differentiate registry/git packages. Local path dependencies outside the workspace are explicit.
                 return 'dependency/'+pkg['name']+'-'+pkg['version']+'-'+digest(pkg.get('source') or str(directory))[:12]+'/'+r.as_posix()
-        if (r:=inside(path,self.root)) is not None:
+        if (r:=inside(path,self.repository_root)) is not None:
             return 'workspace/'+r.as_posix()
         parts=path.parts
         marker=('lib','rustlib','src','rust','library')

@@ -47,6 +47,8 @@ def extract(a):
     import resource # Native Linux extraction timings only; offline commands are portable Python.
     require(a.trust_workspace,'Pass --trust-workspace only for repositories whose build scripts and proc macros you trust; Cargo executes code.')
     root=a.workspace.resolve(); require((root/'Cargo.toml').is_file(),'Workspace must contain Cargo.toml')
+    repository=a.repository_root.resolve() if a.repository_root else None
+    require(repository is None or root.is_relative_to(repository),'Cargo project must be inside repository root')
     output=a.output.resolve(); require(not output.exists(),'Output already exists; choose a fresh output directory to preserve notes')
     require(not output.is_relative_to(root),'Output must be outside the input workspace')
     engine=a.engine.resolve(); require(engine.is_file() and os.access(engine,os.X_OK),'Run ./build.sh first')
@@ -83,7 +85,9 @@ def extract(a):
                        no_default_features=a.no_default_features,all_targets=a.tests,packages=sorted(a.package))
         print('Validating semantic identities and bundling source…',file=sys.stderr)
         start=time.monotonic()
-        converter=RustSnapshot(root,metadata,units,omitted,Facts(raw),selection)
+        require(repository is None or root.is_relative_to(repository),'Cargo workspace escaped repository root')
+        if repository is not None: selection['project_root']=root.relative_to(repository).as_posix()
+        converter=RustSnapshot(root,metadata,units,omitted,Facts(raw),selection,repository_root=repository)
         snapshot=converter.convert()
         snapshot['producers']['rust']['compatibility']['extractor_sha256']=hashlib.sha256(engine.read_bytes()).hexdigest()
         snapshot['producers']['rust']['compatibility']['normalizer_sha256']=hashlib.sha256((HERE/'normalize.py').read_bytes()).hexdigest()
@@ -132,6 +136,7 @@ def main():
     e=argparse.ArgumentParser(description=__doc__)
     e.add_argument('workspace',type=Path)
     e.add_argument('--output',type=Path,required=True)
+    e.add_argument('--repository-root',type=Path,help='Common logical root for a nested Cargo workspace')
     e.add_argument('--trust-workspace',action='store_true',help='Allow Cargo build scripts and proc macros to execute')
     e.add_argument('--package',action='append',default=[],help='Select a Cargo package; repeatable')
     e.add_argument('--features',action='append',default=[],help='Cargo feature(s); repeatable or comma-separated')

@@ -228,7 +228,7 @@ The snapshot is the semantic authority. Analysis, auditing, context retrieval, c
 
 ## Current limitations
 
-Gordian ships Rust, ECMAScript and Python frontends. Rust native capture is supported on Linux x86-64 / WSL2 and defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed. ECMAScript uses compiler configuration or disclosed NodeNext defaults, records missing resolution and distinguishes signature contracts from runtime targets. See [ECMAScript frontend](frontends/ecmascript/README.md). Python capture is static, with controlled imports and incomplete dynamic-language coverage. See [Python frontend](frontends/python/README.md) for its execution boundary, supported layouts and limitations. Polyglot orchestration is not implemented.
+Gordian ships Rust, ECMAScript and Python frontends. Rust native capture is supported on Linux x86-64 / WSL2 and defaults to workspace libraries and binaries; select packages, features and additional targets explicitly when needed. ECMAScript uses compiler configuration or disclosed NodeNext defaults, records missing resolution and distinguishes signature contracts from runtime targets. See [ECMAScript frontend](frontends/ecmascript/README.md). Python capture is static, with controlled imports and incomplete dynamic-language coverage. See [Python frontend](frontends/python/README.md) for its execution boundary, supported layouts and limitations. Automatic capture discovers supported project scopes and composes their observations into one verified workspace snapshot. Cross-language relationships are not inferred.
 
 Some implicit operations, expanded references, block-local items and other static relationships are incompletely observed. Capture diagnostics and omitted compilation units qualify the results. Unsupported compiler configurations may prevent extraction.
 
@@ -243,3 +243,12 @@ Captured bundles can contain proprietary source and generated content. Keep them
 Run the portable Python tests with `bash test.sh --python-only`. For native validation, use `bash build.sh --validate` followed by `bash test.sh`.
 
 Gordian is in active development. The bundled extractor is built inside the pinned upstream workspace and is not yet a standalone crates.io package.
+
+## Polyglot capture
+
+```bash
+./gordian extract ~/dev/project --output ~/maps/project \
+  --frontend-option rust=--trust-workspace --frontend-option rust=--offline
+```
+
+Omit the Rust options for Python/ECMAScript projects. Rust remains opt-in for execution: a discovered Cargo project without explicit trust fails the capture rather than silently disappearing. A mixed-language capture routes producer options by name; for a single frontend the original direct options remain valid. Discovery captures independent nested Cargo workspaces as well as repository-wide ECMAScript and Python scopes. The original `--frontend NAME_OR_EXECUTABLE` path remains available for targeted captures. For independently produced bundles with already aligned logical paths, use `./gordian compose rust:src-tauri=/path/to/rust ecmascript:.=/path/to/js --output /path/to/combined`. Capture names must be unique. Do not compose unrelated repositories or independently rooted bundles.

@@ -51,7 +51,7 @@ export function discover(root) {
         if(inside(compilerLib,p)) return 'runtime/typescript/'+slash(path.relative(compilerLib,p));
         const relative=slash(path.relative(root,p));
         if(inside(root,p) && !relative.split('/').includes('node_modules')) return 'workspace/'+(relative||'.root');
-        return 'external/'+relative.split('/').map(x=>x==='..'?'%parent':encodeURIComponent(x)).join('/');
+        return 'external/ecmascript/'+relative.split('/').map(x=>x==='..'?'%parent':encodeURIComponent(x)).join('/');
     }
     function readFile(p) {
         p=abs(p);
