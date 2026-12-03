@@ -21,7 +21,7 @@ def launch():
     # The caller's interpreter is trusted. The worker never processes site hooks,
     # PYTHONPATH or a project-selected environment.
     paths = sorted({sysconfig.get_path(k) for k in ('purelib', 'platlib')})
-    command = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--worker']
+    command = [sys.executable, '-I', '-S', '-B', str(Path(__file__).resolve()), '--worker']
     for path in paths:
         command += ['--engine-path', path]
     return subprocess.call(command + sys.argv[1:])
@@ -53,11 +53,13 @@ def main():
     return 0
 
 
-def static_engine(cache, root, dependencies):
+def static_engine(cache, root, search, installed, stdlib):
     import jedi
     import parso
     from jedi.api.environment import InterpreterEnvironment
     from jedi.inference.compiled import access
+    from jedi.inference import sys_path as jedi_sys_path
+    from jedi.inference.compiled.subprocess import functions
     if (jedi.__version__, parso.__version__) != ('0.20.0', '0.8.7'):
         raise RuntimeError('Install the exact Python frontend requirements')
     jedi.settings.cache_directory = str(cache)
@@ -71,9 +73,29 @@ def static_engine(cache, root, dependencies):
             return access.create_access_path(state, sys.modules[dotted_name])
         return None
     access.load_module = builtin_only
+    # Source code cannot change the controlled static search environment.
+    jedi_sys_path.check_sys_path_modifications = lambda module_context: []
+    original_info = functions.get_module_info
+    def within_search(path):
+        return any(Path(path).resolve().is_relative_to(base) for base in search)
+    def static_info(state, sys_path=None, full_name=None, **kwargs):
+        if sys_path is not None:
+            sys_path = [p for p in sys_path if within_search(p)]
+        if kwargs.get('path') is not None:
+            kwargs['path'] = [p for p in kwargs['path'] if within_search(p)]
+            if not kwargs['path']:
+                return None, None
+        value, package = original_info(state, sys_path=sys_path, full_name=full_name, **kwargs)
+        path = getattr(value, 'path', None)
+        if path is not None and not within_search(path):
+            return None, None
+        return value, package
+    functions.get_module_info = static_info
     # Defence in depth: reject project/dependency file execution and process
     # creation. This is not an OS sandbox or a defence against engine exploits.
-    protected = [root, *dependencies]
+    runtime = [stdlib]
+    if sys.platform == 'win32':
+        runtime.append(Path(sys.base_prefix, 'DLLs').resolve())
     trusted = [Path(jedi.__file__).resolve().parent, Path(parso.__file__).resolve().parent]
     own = {HERE / 'extract.py', HERE / 'project.py', CORE / 'common.py', CORE / 'snapshot.py'}
     def audit(event, args):
@@ -83,9 +105,10 @@ def static_engine(cache, root, dependencies):
                 args[1] if event == 'import' else None)
         if isinstance(name, str) and not name.startswith('<'):
             p = Path(name).resolve()
-            if (p not in own and not any(p.is_relative_to(t) for t in trusted)
-                    and any(p.is_relative_to(t) for t in protected)):
-                raise RuntimeError('Semantic worker denied inspected code execution')
+            is_stdlib = any(p.is_relative_to(t) for t in runtime) and not any(
+                p.is_relative_to(t) for t in installed)
+            if p not in own and not is_stdlib and not any(p.is_relative_to(t) for t in trusted):
+                raise RuntimeError('Semantic worker denied non-engine code execution')
     sys.addaudithook(audit)
     return jedi, parso, InterpreterEnvironment()
 
@@ -328,7 +351,10 @@ class Operations(ast.NodeVisitor):
             if types == {'class'}:
                 kind = 'constructor'
             elif types == {'function'} and isinstance(node, ast.Attribute):
-                kind, contract = 'method_call', True
+                receiver = (self.query(*self.location(node.value))
+                            if isinstance(node.value,(ast.Name,ast.Attribute)) else [])
+                if not receiver or any(n.type!='module' for n in receiver):
+                    kind, contract = 'method_call', True
             elif types != {'function'}:
                 indirect = bool(names)
         elif kind == 'reference' and names and all(n.type in ('function','class') for n in names):
@@ -386,7 +412,7 @@ class Operations(ast.NodeVisitor):
             if isinstance(function,ast.Attribute):
                 self.visit(function.value)
             # Recognize the mechanism by its semantic definition, not its spelling.
-            if len(names)==1 and names[0].full_name in ('importlib.import_module','builtins.__import__'):
+            if len(names)==1 and self.import_mechanism(names[0]):
                 self.dynamic_import(node)
         else:
             self.considered += 1
@@ -397,12 +423,23 @@ class Operations(ast.NodeVisitor):
         for keyword in node.keywords:
             self.visit(keyword.value)
 
+    def import_mechanism(self,name):
+        if name.full_name not in ('importlib.import_module','builtins.__import__'):
+            return False
+        if name.module_path is None:
+            return name.full_name=='builtins.__import__'
+        path=Path(name.module_path).resolve()
+        typeshed=Path(self.obs.jedi.__file__).resolve().parent/'third_party'/'typeshed'/'stdlib'
+        stdlib=Path(sysconfig.get_path('stdlib')).resolve()
+        return path.is_relative_to(typeshed) or (path.is_relative_to(stdlib) and
+                not any(path.is_relative_to(p) for p in self.obs.roots))
+
     def dynamic_import(self,node):
         self.considered += 1
         targets = []
         # A literal absolute module name is considered only after the caller
         # was resolved to the standard import mechanism. Let Jedi resolve it.
-        if node.args and isinstance(node.args[0],ast.Constant):
+        if len(node.args)==1 and not node.keywords and isinstance(node.args[0],ast.Constant):
             value=node.args[0].value
             if isinstance(value,str) and all(p.isidentifier() for p in value.split('.')):
                 try:
@@ -492,12 +529,12 @@ def extract(args):
         staging=Path(temp)/'bundle'
         staging.mkdir()
         (staging/'sources').mkdir()
-        jedi,parso,environment=static_engine(Path(temp)/'cache',root,dependencies)
         # The worker's own installation directories and stdlib are searched as
         # data; dependency roots are explicit and never added to runtime sys.path.
         installed=[Path(p).resolve() for p in args.engine_path if Path(p).is_dir()]
         stdlib=Path(sysconfig.get_path('stdlib')).resolve()
         search=list(dict.fromkeys([*roots,*dependencies,*installed,stdlib]))
+        jedi,parso,environment=static_engine(Path(temp)/'cache',root,search,installed,stdlib)
         limitations=[
             'Static observations are not Python runtime reachability or dispatch guarantees.',
             'No inspected imports, environment startup hooks or native extension loading; builtins already loaded only.',
