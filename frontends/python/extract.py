@@ -3,8 +3,6 @@
 import argparse
 import ast
 from collections import Counter
-import hashlib
-import os
 from pathlib import Path
 import platform
 import subprocess
@@ -182,7 +180,7 @@ class Observations:
             self.files[ident] = dict(id=ident, path=logical, language='python', encoding='utf-8',
                 scope=scope, workspace=scope=='workspace', generated=False, available=available,
                 sha256=sha(src.raw) if available else None, bytes=len(src.raw) if available else None,
-                inventoried=src is not None, active_contexts=[self.context] if src and src.tree else [],
+                inventoried=src is not None, active_contexts=[],
                 referenced=False, roles=roles)
             self.file_by_path[path] = ident
         ident = self.file_by_path[path]
@@ -234,7 +232,7 @@ class Observations:
             if src is None:
                 if path not in self.external_sources:
                     try:
-                        self.external_sources[path] = Source(path.read_bytes(), path, parse=False)
+                        self.external_sources[path] = Source(path.read_bytes(), path)
                     except OSError:
                         self.external_sources[path] = None
                 src = self.external_sources[path]
@@ -271,9 +269,11 @@ class Observations:
     def inspect(self, path, src):
         module = self.module(path)
         label = '.'.join(self.modules[module]['path'])
-        if src.tree is None:
+        tree = src.parse_tree()
+        if tree is None:
             self.omitted.append({'source':self.files[self.file(path)]['path'],'reason':src.error})
             return
+        self.files[self.file(path)]['active_contexts'] = [self.context]
         script = self.jedi.Script(src.text, path=path, project=self.project, environment=self.environment)
         declarations = {}
         try:
@@ -285,7 +285,7 @@ class Observations:
             self.diagnostic(path, module, None, exc)
         owner = self.entity(path, 'module', label.split('.')[-1], label, None)
         visitor = Operations(self, path, src, script, declarations, owner, label)
-        visitor.visit(src.tree)
+        visitor.visit(tree)
         self.coverage.append(dict(context=self.context, module=module,
             site={'file':self.file(path),'bytes':None}, considered=visitor.considered,
             unresolved=visitor.unresolved, diagnostic_count=visitor.errors))
