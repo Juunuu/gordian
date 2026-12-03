@@ -9,14 +9,7 @@ PIN = 'b940084d7eb6a299eb4bfeb8e34901bc051e7ac4'
 TOOLCHAIN = '1.99.0'
 HOST = 'x86_64-unknown-linux-gnu'
 
-class MapError(RuntimeError):
-    pass
-
-
-def require(condition, message):
-    if not condition:
-        raise MapError(message)
-
+from common import MapError, require
 
 def run(args, **kw):
     return subprocess.run(args, check=True, **kw)
