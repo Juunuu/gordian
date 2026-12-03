@@ -53,7 +53,7 @@ def main():
     return 0
 
 
-def static_engine(cache, root, search, installed, stdlib):
+def static_engine(cache, search, installed, stdlib):
     import jedi
     import parso
     from jedi.api.environment import InterpreterEnvironment
@@ -130,7 +130,8 @@ class Observations:
         self.coverage, self.diagnostics, self.omitted = [], [], []
         self.limitations = limitations
         self.config = dict(import_roots=[p.relative_to(root).as_posix() for p in roots],
-                           packages=packages, dependency_slots=len(search)-len(roots),
+                           packages=packages, dependency_search=[{'slot':i,'name':p.name} for i,p in enumerate(search)
+                                                                if p not in roots],
                            interpreter=platform.python_version(), platform=sys.platform,
                            implementation=platform.python_implementation(),
                            encoding='exact UTF-8; optional BOM', smart_sys_path=False,
@@ -173,8 +174,9 @@ class Observations:
                 parts = path.relative_to(self.root).parts
                 if path.suffix == '.pyi':
                     roles = {'declaration': ['Python stub suffix']}
-                elif 'tests' in parts or 'test' in parts or path.name.startswith('test_'):
-                    roles = {'test': ['path-probable: Python test naming']}
+                elif 'tests' in parts or 'test' in parts or path.name.startswith('test_') or path.name=='conftest.py':
+                    roles = {'test-support' if path.name=='conftest.py' else 'integration-test':
+                             ['path-probable: Python test naming']}
                 else:
                     roles = {'implementation': ['path-probable: Python source']}
             self.files[ident] = dict(id=ident, path=logical, language='python', encoding='utf-8',
@@ -232,7 +234,7 @@ class Observations:
             if src is None:
                 if path not in self.external_sources:
                     try:
-                        self.external_sources[path] = Source(path.read_bytes(), path)
+                        self.external_sources[path] = Source(path.read_bytes(), path, parse=False)
                     except OSError:
                         self.external_sources[path] = None
                 src = self.external_sources[path]
@@ -338,8 +340,10 @@ class Operations(ast.NodeVisitor):
             line = node.end_lineno
             end = self.source.character(line,node.end_col_offset)
             text = self.source.lines[line-1][2][:end]
-            column = len(text.rstrip()) - len(node.attr)
-            return line, max(0,column)
+            column = len(text)
+            while column and ('a'+text[column-1]).isidentifier():
+                column -= 1
+            return line, column
         return node.lineno, self.source.character(node.lineno,node.col_offset)
 
     def operation(self, node, kind, facets, contract=False, indirect=False, position=None):
@@ -534,13 +538,14 @@ def extract(args):
         installed=[Path(p).resolve() for p in args.engine_path if Path(p).is_dir()]
         stdlib=Path(sysconfig.get_path('stdlib')).resolve()
         search=list(dict.fromkeys([*roots,*dependencies,*installed,stdlib]))
-        jedi,parso,environment=static_engine(Path(temp)/'cache',root,search,installed,stdlib)
+        jedi,parso,environment=static_engine(Path(temp)/'cache',search,installed,stdlib)
         limitations=[
             'Static observations are not Python runtime reachability or dispatch guarantees.',
             'No inspected imports, environment startup hooks or native extension loading; builtins already loaded only.',
             'Dynamic imports, reflection, monkey patching, forward-reference strings, callable parameters and descriptor dispatch may remain indirect or unresolved.',
             'Static search roots approximate packaging and do not evaluate executable configuration, editable-install hooks or project virtual environments.',
             'Excluded or external sources are not workspace members. External input content and transient edits are not fully verified.',
+            'Unresolved imports may indicate missing dependencies; project dependency declarations are not installed or evaluated.',
             'Only exact UTF-8-compatible bytes are captured; invalid or unsupported sources are explicitly omitted.',
             *issues]
         obs=Observations(root,raw,configs,roots,packages,search,jedi,environment,limitations)
