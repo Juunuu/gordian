@@ -49,6 +49,11 @@ test('inferred JS, package imports, aliases, call evidence, Unicode and CommonJS
         'src/lib.js':'export function step(x) { return x+1; }\nexport class Box { run(){ return 1; } }',
         'src/barrel.js':'export { step as next, Box } from "./lib.js";',
         'src/main.js':'\ufeffimport { next, Box } from "#app/barrel";\nconst marker="한😀";\nexport const result=next(2);\nnew Box().run();\nexport const lazy=import("./lib.js");\nexport const unknown=(name)=>import(name);\nimport("missing-package");',
+        'src/alias.js':'import { next } from "./barrel.js"; export { next as alias };',
+        'src/shadow.cjs':'function require(name){return name;} require("./legacy.cjs");',
+        'node_modules/dep/package.json':JSON.stringify({name:'dep',type:'module',exports:{types:'./index.d.ts',default:'./index.js'}}),
+        'node_modules/dep/index.d.ts':'export function external(): number;',
+        'src/external.js':'import { external } from "dep"; export const n=external();',
         'src/legacy.cjs':'module.exports = function legacy(){return 3;}',
         'src/use.cjs':'const legacy=require("./legacy.cjs"); legacy();',
         'src/bad.js':Buffer.from([0xff,0xfe,0xff]),
@@ -60,6 +65,11 @@ test('inferred JS, package imports, aliases, call evidence, Unicode and CommonJS
     assert.equal(s.contexts.length,1);
     assert.ok(edge(s,'src/main.js','src/barrel.js','import'));
     assert.ok(edge(s,'src/barrel.js','src/lib.js','reexport'));
+    assert.ok(edge(s,'src/alias.js','src/lib.js','reexport'));
+    assert.ok(!s.relationships.some(r=>r.from_file===file(s,'src/shadow.cjs').id&&r.kind==='commonjs_require'));
+    const dep=s.files.find(x=>x.path.endsWith('/dep/index.d.ts'));
+    assert.ok(dep&&!dep.workspace&&!dep.inventoried&&!dep.available&&dep.referenced&&dep.active_contexts.length);
+    assert.ok(s.relationships.some(r=>r.from_file===file(s,'src/external.js').id&&r.to_file===dep.id&&r.kind==='call'&&r.resolution==='contract'));
     const call=edge(s,'src/main.js','src/lib.js','call','resolved');assert.ok(call);
     assert.equal(snippet(s,dest,call),'next(2)');
     assert.ok(edge(s,'src/main.js','src/lib.js','construct'));
@@ -125,4 +135,5 @@ test('project references preserve configured dependency contexts',t=>{
     assert.ok(app&&lib&&app.deps.some(([,id])=>id===lib.id));
     assert.ok(file(s,'lib/index.ts').active_contexts.includes(lib.id));
     assert.ok(file(s,'app/index.ts').active_contexts.includes(app.id));
+    assert.ok(edge(s,'app/index.ts','lib/index.ts','import'));
 });
