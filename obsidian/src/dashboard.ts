@@ -140,7 +140,7 @@ export class Dashboard {
         if (!o || !f) return;
         const level = this.host.level(side), s = M.fileSummary(o, id, level);
         const inv: Investigation = { kind: 'file', members: [id], id, label: f.path };
-        const { actions, body } = this.frame(KIND_TITLE.file + (side === 'before' ? ' · baseline' : ''), M.fileName(f), f.path, this.host.fileColour(side, id));
+        const { actions, body } = this.frame(KIND_TITLE.file + (side === 'before' ? ' · baseline' : ''), M.fileName(f), `${f.language} · ${f.path}`, this.host.fileColour(side, id));
         button(actions, { label: 'Focus in map', icon: 'locate-fixed', text: 'Focus', action: () => this.host.focus({ kind: 'file', side, id }) });
         if (f.source) button(actions, { label: 'View captured source', icon: 'file-code', text: 'Source', action: () => this.push(() => this.source(o, f)) });
         if (f.note) button(actions, { label: 'Open source note', icon: 'notebook-text', text: 'Note', action: () => this.host.openNote(f.note!) });

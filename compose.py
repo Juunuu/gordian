@@ -77,7 +77,7 @@ def compose_bundles(bundles, output):
             for row in snapshot[table]:
                 # Omitted scopes are producer-defined and must not collapse
                 # across captures even if their descriptions are identical.
-                entry = dict(row, capture=key) if table == 'omitted_units' else row
+                entry = {'capture':key,'scope':row} if table == 'omitted_units' else row
                 rows[canonical(entry)] = entry
         for i, path in paths.items():
             sources.setdefault(i, path)

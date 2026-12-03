@@ -44,6 +44,29 @@ def verify_snapshot(s):
     producers=s['producers']; require(isinstance(producers,dict) and bool(producers),'Missing semantic producers')
     for key,p in producers.items():
         require(isinstance(key,str) and bool(key) and isinstance(p.get('compatibility'),dict),'Invalid semantic producer')
+    # Composition metadata is descriptive, but historical comparability relies
+    # on its capture ownership. Validate it before offline consumers use it.
+    reports = {}
+    for name,p in producers.items():
+        if 'captures' not in p: continue
+        require(isinstance(p['captures'],dict) and bool(p['captures']),'Invalid producer captures')
+        for key,r in p['captures'].items():
+            require(isinstance(key,str) and bool(key) and key not in reports and isinstance(r,dict),
+                    'Invalid or duplicate capture name')
+            require(r.get('status') in ('partial_static','degraded_static') and
+                    isinstance(r.get('selection'),dict) and isinstance(r.get('omitted_units'),list) and
+                    isinstance(r.get('limitations'),list) and all(isinstance(v,str) for v in r['limitations']),
+                    'Invalid capture report')
+            for field in ('coverage','diagnostics'):
+                require(isinstance(r.get(field),dict) and all(type(v) is int and v>=0 for v in r[field].values()),
+                        'Invalid capture counters')
+            reports[key]=r
+    if reports:
+        require(all('captures' in p for p in producers.values()) and
+                s['selection'].get('captures')=={k:r['selection'] for k,r in reports.items()},
+                'Capture selection differs from producer reports')
+        require((s['status']=='degraded_static')==any(r['status']=='degraded_static' for r in reports.values()),
+                'Capture status differs from producer reports')
     contexts=table('contexts',descriptor)
     files=table('files',lambda r:r['path'])
     modules=table('modules',descriptor)

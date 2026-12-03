@@ -1,6 +1,6 @@
 import { ItemView, WorkspaceLeaf, TFile, Notice } from 'obsidian';
 import { ArtifactStore, Observation, Comparison, Side, Reader, pairKey, invariant } from './artifacts';
-import { Atlas, Mode, CutState, buildCut, buildDelta, groupKey, palette, NEUTRAL, Vec, isExpanded } from './atlas';
+import { Atlas, Mode, CutState, buildCut, buildDelta, groupKey, palette, NEUTRAL, Vec, isExpanded, languageColour, languageName } from './atlas';
 import { LayoutJob, layoutInput } from './layout';
 import { Physics, Positions } from './physics';
 import { Scene, Pick, Settings } from './scene';
@@ -15,8 +15,9 @@ type Snapshot = { mode: Mode; state: CutState; pin: Pin | null; camera: CameraSt
 type Prefs = { light: boolean | null; glow: boolean; reduced: boolean | null; lowQuality: boolean; stars: boolean; size: 'uniform' | 'lines'; semantic: boolean; legend: boolean; sidebar: boolean };
 const PREFS = 'gordian-observatory-preferences';
 const DEFAULT_PREFS: Prefs = { light: null, glow: true, reduced: null, lowQuality: false, stars: true, size: 'uniform', semantic: true, legend: true, sidebar: true };
-const copyState = (s: CutState): CutState => ({ ...s, manual: new Map(s.manual), auto: new Set(s.auto), roles: new Set(s.roles), scope: s.scope ? new Set(s.scope) : null });
+const copyState = (s: CutState): CutState => ({ ...s, manual: new Map(s.manual), auto: new Set(s.auto), roles: new Set(s.roles), languages: s.languages ? new Set(s.languages) : undefined, scope: s.scope ? new Set(s.scope) : null });
 const allRoles = (obs: Partial<Record<Side, Observation>>) => [...new Set(Object.values(obs).flatMap(o => o.facts.files.flatMap(f => Object.keys(f.roles))))].sort();
+const allLanguages = (obs: Partial<Record<Side, Observation>>) => [...new Set(Object.values(obs).flatMap(o => o.facts.files.map(f => f.language)))].sort();
 const dependencyIdentity = (side: Side, pair: { source: string; target: string }) => side + ':' + pairKey(pair.source, pair.target);
 const targetIdentity = (t: Target | null) => t?.kind === 'edge' ? 'edge:' + t.pairs.map(p => dependencyIdentity(p.side, p.pair)).sort().join(',') : JSON.stringify(t);
 const sameTarget = (a: Target | null, b: Target | null) => targetIdentity(a) === targetIdentity(b);
@@ -125,6 +126,10 @@ export class ObservatoryView extends ItemView implements Host {
     private visibilityMenu(b: HTMLElement) {
         el(b, 'h4', undefined, 'File roles');
         for (const role of allRoles(this.obs)) check(b, M.roleName(role), this.state.roles.has(role), v => { this.save(); v ? this.state.roles.add(role) : this.state.roles.delete(role); this.render(); });
+        if (allLanguages(this.obs).length > 1) {
+            el(b, 'h4', undefined, 'Languages');
+            for (const lang of allLanguages(this.obs)) check(b, languageName(lang), this.state.languages?.has(lang) ?? true, v => { this.save(); this.state.languages ??= new Set(allLanguages(this.obs)); v ? this.state.languages.add(lang) : this.state.languages.delete(lang); this.render(); });
+        }
         el(b, 'h4', undefined, 'Scope');
         check(b, 'Files outside the analysed build', this.state.includeInactive, v => { this.save(); this.state.includeInactive = v; this.render(); }, 'Captured but not compiled in any analysed target');
         check(b, 'Show every file', this.state.allFiles, v => { this.save(); this.state.allFiles = v; this.render(); }, 'Expand all communities');
@@ -140,6 +145,10 @@ export class ObservatoryView extends ItemView implements Host {
         el(b, 'h4', undefined, 'File size');
         const size = el(b, 'div', 'gd-segmented gd-wide');
         for (const [v, label] of [['uniform', 'Uniform'], ['lines', 'Lines of code']] as const) toggle(button(size, { label, action: () => { this.prefs.size = v; this.state.size = v; this.savePrefs(); this.render(); size.querySelectorAll('button').forEach(x => toggle(x as HTMLElement, x.textContent === label)); } }), this.prefs.size === v);
+        if (allLanguages(this.obs).length > 1 && this.mode !== 'delta') {
+            el(b, 'h4', undefined, 'File colour');
+            check(b, 'Colour files by language', this.state.colourBy === 'language', v => { this.save(); this.state.colourBy = v ? 'language' : 'community'; this.render(); });
+        }
         el(b, 'h4', undefined, 'Display');
         check(b, 'Glow', this.prefs.glow, v => { this.prefs.glow = v; this.savePrefs(); this.applySettings(); });
         check(b, 'Star field', this.prefs.stars, v => { this.prefs.stars = v; this.savePrefs(); this.applySettings(); });
@@ -192,7 +201,7 @@ export class ObservatoryView extends ItemView implements Host {
             if (e !== this.epoch || this.closed) return;
             this.physics.after = new Physics(layoutInput(a.facts), ap);
             this.mode = 'after'; this.pin = null; this.target = null; this.back = []; this.forward = []; this.returnCamera = null;
-            this.state = { level: a.facts.level, manual: new Map(), auto: new Set(), roles: new Set(allRoles(this.obs)), includeInactive: true, scope: null, boundaryOnly: false, size: this.prefs.size, allFiles: false };
+            this.state = { level: a.facts.level, manual: new Map(), auto: new Set(), roles: new Set(allRoles(this.obs)), languages: new Set(allLanguages(this.obs)), includeInactive: true, scope: null, boundaryOnly: false, size: this.prefs.size, allFiles: false };
             this.colours = { after: palette(a.facts, a.facts.level), ...b ? { before: palette(b.facts, b.facts.level) } : {} };
             this.scene = new Scene(this.stage, this.settings(), { frame: this.frameHook, click: this.clicked, dblclick: this.doubleClicked, hover: this.hovered, drag: this.dragged, camera: this.cameraMoved, failure: s => this.message(s) });
             this.stage.insertBefore(this.scene.canvas, this.stage.firstChild);
@@ -280,7 +289,7 @@ export class ObservatoryView extends ItemView implements Host {
     private legendUpdate() {
         const l = this.legend;
         if (!l) return;
-        const key = JSON.stringify([this.prefs.legend, !!this.atlas, this.mode, this.state.size, !!this.target]);
+        const key = JSON.stringify([this.prefs.legend, !!this.atlas, this.mode, this.state.size, this.state.colourBy, !!this.target]);
         if (key === this.legendKey) return;
         this.legendKey = key;
         l.replaceChildren();
@@ -290,7 +299,10 @@ export class ObservatoryView extends ItemView implements Host {
         if (this.mode === 'delta') {
             row('is-add', 'Added'); row('is-remove', 'Removed'); row('is-changed', 'Modified / evidence changed'); row('is-dashed', 'No longer observed (not confirmed removed)'); row('is-ghost', 'Baseline-only file');
         } else {
-            row('is-colour', 'Colour — community');
+            if (this.state.colourBy === 'language') {
+                row('is-colour', 'Clusters — community');
+                for (const lang of allLanguages(this.obs)) { const r = el(l, 'div', 'gd-legend-row'); const swatch = el(r, 'span', 'gd-swatch is-colour'); swatch.style.background = languageColour(lang); el(r, 'span', undefined, languageName(lang)); }
+            } else row('is-colour', 'Colour — community');
             row('is-size', this.state.size === 'lines' ? 'File size — lines of code · cluster size — files' : 'Cluster size — number of files');
             row('is-taper', 'Lines widen toward the file depended on');
         }
@@ -302,7 +314,9 @@ export class ObservatoryView extends ItemView implements Host {
     communityColour(side: Side, id: string | null | undefined) { return (id && this.colours[side]?.get(id)?.colour) || NEUTRAL; }
     fileColour(side: Side, id: string) {
         const o = this.obs[side], f = o?.files.get(id);
-        if (!o || !f || f.isolated) return NEUTRAL;
+        if (!o || !f) return NEUTRAL;
+        if (this.mode !== 'delta' && this.state.colourBy === 'language') return languageColour(f.language);
+        if (f.isolated) return NEUTRAL;
         const g = o.owners[this.level(side)]?.get(id);
         return this.communityColour(side, g?.id);
     }
@@ -347,6 +361,7 @@ export class ObservatoryView extends ItemView implements Host {
         if (t.kind === 'file' || t.kind === 'pair') for (const id of t.kind === 'file' ? [t.id] : [t.source, t.target]) {
             const o = this.obs[t.side], f = o?.files.get(id);
             if (f && !Object.keys(f.roles).some(r => this.state.roles.has(r))) { Object.keys(f.roles).forEach(r => this.state.roles.add(r)); changed = true; }
+            if (f && this.state.languages && !this.state.languages.has(f.language)) { this.state.languages.add(f.language); changed = true; }
             if (f && f.status === 'inactive' && !this.state.includeInactive) { this.state.includeInactive = true; changed = true; }
             if (o && this.mode !== 'delta') for (let l = 0; l <= this.level(t.side); l++) {
                 const g = o.owners[l]?.get(id);

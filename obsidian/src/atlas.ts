@@ -48,6 +48,8 @@ export type CutState = {
     /** Semantic-zoom expansion; same effect, separately reversible. */
     auto: Set<string>;
     roles: Set<string>;
+    languages?: Set<string>;
+    colourBy?: 'community' | 'language';
     includeInactive: boolean;
     scope: Set<string> | null;
     boundaryOnly: boolean;
@@ -70,7 +72,9 @@ export function palette(o: Overview, level: number): Map<string, { hue: number; 
     const groups = [...(o.levels[level] ?? [])].filter(g => g.members.length > 1).sort((a, b) => b.members.length - a.members.length || a.id.localeCompare(b.id));
     return new Map(groups.map((g, i) => { const hue = (205 + i * 137.508) % 360; return [g.id, { hue, colour: hsl(hue, .78, .67) }]; }));
 }
-export function roleVisible(f: FileFact, state: Pick<CutState, 'includeInactive' | 'roles'>) { return (state.includeInactive || f.status !== 'inactive') && Object.keys(f.roles).some(r => state.roles.has(r)); }
+export const languageName = (language: string) => ({ rust: 'Rust', javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python' } as Record<string,string>)[language] ?? language;
+export const languageColour = (language: string) => ({ rust: '#e89055', javascript: '#e0c04f', typescript: '#539bed', python: '#64b8a5' } as Record<string,string>)[language] ?? hsl(hash(language) % 360, .72, .65);
+export function roleVisible(f: FileFact, state: Pick<CutState, 'includeInactive' | 'roles' | 'languages'>) { return (state.includeInactive || f.status !== 'inactive') && (!state.languages || state.languages.has(f.language)) && Object.keys(f.roles).some(r => state.roles.has(r)); }
 export function fileSize(f: FileFact, size: CutState['size']) { return size === 'lines' && f.lines !== null ? Math.max(1.5, Math.min(6.5, 1.1 + Math.sqrt(f.lines) * .085)) : 2.3; }
 export const communitySize = (members: number) => 2.6 + Math.sqrt(members) * 1.15;
 
@@ -85,7 +89,7 @@ export function buildCut(o: Overview, state: CutState, side: Side = 'after', mem
         const f = files.get(i)!, key = fileKey(i);
         invariant(!representatives.has(i), 'Duplicate visible representative');
         representatives.set(i, key);
-        nodes.push({ key, id: i, kind: 'file', level: null, label: f.path.split('/').at(-1)!, members: [i], colour: f.isolated ? NEUTRAL : colour, size: fileSize(f, state.size), side, ghost: false, halo: f.isolated, status: null, relevant: relevant([i]) });
+        nodes.push({ key, id: i, kind: 'file', level: null, label: f.path.split('/').at(-1)!, members: [i], colour: state.colourBy === 'language' ? languageColour(f.language) : f.isolated ? NEUTRAL : colour, size: fileSize(f, state.size), side, ghost: false, halo: f.isolated, status: null, relevant: relevant([i]) });
     };
     const open = (key: string) => isExpanded(state, key);
     function visit(g: Community, l: number, colour: string, hue: number | null) {
@@ -128,7 +132,7 @@ export function buildCut(o: Overview, state: CutState, side: Side = 'after', mem
 /** Delta is deliberately a file-scale view. No historical community identity is inferred.
  * Corresponding files share coordinates, not canonical IDs; each observed edge retains its side. */
 export function buildDelta(before: Overview, after: Overview, c: Comparison, state: CutState, scopeBefore: Set<string> | null, scopeAfter: Set<string> | null): Atlas {
-    const b = buildCut(before, { ...state, scope: scopeBefore, allFiles: true }, 'before'), a = buildCut(after, { ...state, scope: scopeAfter, allFiles: true }, 'after');
+    const b = buildCut(before, { ...state, scope: scopeBefore, allFiles: true, colourBy: 'community' }, 'before'), a = buildCut(after, { ...state, scope: scopeAfter, allFiles: true, colourBy: 'community' }, 'after');
     const nodes = new Map(a.nodes.map(n => [n.key, n]));
     const rev = new Map(Object.entries(c.file_correspondence));
     const beforeKeys = new Map<string, string>();

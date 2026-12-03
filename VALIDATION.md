@@ -556,3 +556,7 @@ done
 ```
 
 Observatory loader acceptance must use the generated Python artifacts in addition to its existing tests. See the Python frontend README for exact execution assumptions and semantic limitations. No P9/P10 changes.
+
+## P9 — Polyglot workspaces (2026-12-03)
+
+Base P8: `2a3e8d9fafd08a7e5bcda2bebb4c29ad4f30d99a`. The implementation retains schema 3 and independent producer bundles, adds discovery, offline composition, common-root Rust normalization, producer-scoped comparison warnings, and Observatory language filters and presentation. No new dependencies or hosted workflows. Synthetic composition/discovery/publication witnesses are in `tests/test_polyglot.py`. Run `bash test.sh --python-only` and the existing frontend and Observatory test commands above. Full repository capture (with explicit Rust trust), Bookling nested Tauri capture, Bawi native regression, deterministic repeat, historical compare and physical Observatory acceptance are required; no claim of executed acceptance is made here.

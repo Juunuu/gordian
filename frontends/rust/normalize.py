@@ -53,6 +53,7 @@ class RustSnapshot:
     def __init__(self, root, metadata, units, omitted, facts, selection, repository_root=None):
         self.root = Path(root).resolve()
         self.repository_root = Path(repository_root).resolve() if repository_root is not None else self.root
+        self.shared_root = repository_root is not None
         self.metadata, self.units, self.omitted, self.selection = metadata, units, omitted, selection
         self.crates = {}
         self.unit_by_hir = {}
@@ -140,6 +141,10 @@ class RustSnapshot:
                 if directory in self.member_roots:
                     if (rr:=inside(path,self.repository_root)) is not None: return 'workspace/'+rr.as_posix()
                     return 'member/'+pkg['name']+'-'+digest([pkg['name'],pkg['version'],pkg.get('source')])[:12]+'/'+r.as_posix()
+                # A local path dependency in the common repository has the same
+                # source identity even when it is a nonmember of this Cargo project.
+                if self.shared_root and pkg.get('source') is None and (rr:=inside(path,self.repository_root)) is not None:
+                    return 'workspace/'+rr.as_posix()
                 # Cargo source IDs differentiate registry/git packages. Local path dependencies outside the workspace are explicit.
                 return 'dependency/'+pkg['name']+'-'+pkg['version']+'-'+digest(pkg.get('source') or str(directory))[:12]+'/'+r.as_posix()
         if (r:=inside(path,self.repository_root)) is not None:
@@ -149,7 +154,7 @@ class RustSnapshot:
         for i in range(len(parts)-len(marker)+1):
             if parts[i:i+len(marker)]==marker:
                 return 'sysroot/'+'/'.join(parts[i+len(marker):])
-        return 'external/'+str(path).lstrip('/')
+        return 'external/rust/'+str(path).lstrip('/')
 
     def file(self,path):
         if type(path) is int:

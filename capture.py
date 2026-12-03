@@ -52,10 +52,11 @@ def discover(root, installed=None):
         name = entry.parent.name
         executable = entry.with_name('extract.py')
         require(executable.is_file(), 'Missing frontend executable: '+name)
-        roots, candidates = runpy.run_path(str(entry))['discover'](root, paths)
+        hook = runpy.run_path(str(entry))
+        roots, candidates = hook['discover'](root, paths)
         for scope in sorted(set(roots)):
             require(scope.is_dir() and scope.is_relative_to(root), 'Invalid discovered project root')
-            plan.append((name, scope, executable))
+            plan.append((name, scope, executable, bool(hook.get('SHARED_ROOT',False))))
         for path in candidates:
             require(path.is_file() and path.is_relative_to(root), 'Invalid discovery input')
             inputs.add(path)
@@ -113,19 +114,19 @@ def extract(workspace, output, frontend=None, options=(), scoped_options=()):
         else:
             plan, state = discover(root)
             require(bool(plan), 'No supported semantic projects discovered; use --frontend for a custom producer')
-            names = {name for name,_,_ in plan}
+            names = {name for name,_,_,_ in plan}
             require(set(routed) <= names, 'Options supplied for an undiscovered frontend')
             require(not options or len(names)==1,
                     'Mixed-language capture requires --frontend-option NAME=ARG for producer options')
             require(not any(x.split('=',1)[0] in ('--output','--repository-root') for x in options),
                     'Capture controls the bundle destination and repository root')
             captures = []
-            for index,(name, scope, executable) in enumerate(plan):
+            for index,(name, scope, executable, shared_root) in enumerate(plan):
                 relative = scope.relative_to(root).as_posix()
                 key = name+':'+relative
                 dest = temp/('capture-'+str(index))
                 args = [*options,*routed.get(name,())]
-                if scope != root:
+                if scope != root or (shared_root and len(plan)>1):
                     args += ['--repository-root',str(root)]
                 print('Capturing '+key, file=sys.stderr, flush=True)
                 invoke(executable,scope,dest,args)

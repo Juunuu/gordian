@@ -1,7 +1,7 @@
 /** Stable navigation surface. Selecting objects highlights rows; it never
  * replaces the section the user is browsing. */
 import type { ArtifactStore, Comparison, Observation, Side } from './artifacts';
-import type { Mode } from './atlas';
+import { languageName, languageColour, type Mode } from './atlas';
 import type { Pin, Target } from './dashboard';
 import * as M from './metrics';
 import * as C from './charts';
@@ -104,6 +104,11 @@ export class Sidebar {
         const side = o.side, level = this.host.level(side), w = M.workspaceSummary(o, level);
         this.heading(o.facts.revision ? `Revision ${o.facts.revision.slice(0, 10)}` : 'Workspace', `${side === 'before' ? 'Baseline' : this.host.obs.before ? 'Current' : 'Captured'} snapshot · ${M.LENS_NAMES[o.facts.projection.lens] ?? o.facts.projection.lens} dependencies`);
         C.hero(this.body, [{ label: 'Files', value: fmt(w.files) }, { label: 'Lines of code', value: fmt(w.lines), hint: w.unavailableLines ? `${w.unavailableLines} files without source measurements` : undefined }, { label: 'Dependencies', value: fmt(w.dependencies), hint: 'Directed file-to-file dependencies' }, { label: 'Communities', value: fmt(w.communities), hint: `${w.singletons} single-file groups not counted` }]).classList.add('is-compact');
+        const languages = new Map<string,number>();
+        for (const f of o.facts.files) languages.set(f.language, (languages.get(f.language) ?? 0) + 1);
+        const langs = el(this.body, 'section', 'gd-side-section');
+        el(langs, 'h3', undefined, 'Languages');
+        C.ranked(langs, [...languages].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0])).map(([name,value]) => ({ label: languageName(name), value, dot: languageColour(name) })), { unit: 'files' });
         const roles = el(this.body, 'section', 'gd-side-section');
         el(roles, 'h3', undefined, 'File roles');
         C.ranked(roles, w.roles.map(r => ({ label: r.label, value: r.value })), { unit: 'files', limit: 8 });
@@ -114,6 +119,15 @@ export class Sidebar {
         el(cov, 'h3', undefined, 'Analysis limitations');
         el(cov, 'p', 'gd-note', o.facts.coverage.status === 'partial_static' ? 'Static analysis of the captured build. Some relationships may not be observed; absence is not proof of independence.' : `Coverage: ${o.facts.coverage.status.replace(/_/g, ' ')}.`);
         if (o.facts.coverage.limitations.length) { const ul = el(details(cov, `Details (${o.facts.coverage.limitations.length})`), 'ul', 'gd-bullets'); for (const l of o.facts.coverage.limitations) el(ul, 'li', undefined, l); }
+        for (const [name, descriptor] of Object.entries(o.facts.producers)) {
+            const captures = (descriptor as { captures?: Record<string,{status:string;coverage:Record<string,number>;omitted_units:unknown[]}> }).captures;
+            if (!captures) continue;
+            const section = details(cov, languageName(name) + ' coverage');
+            for (const [scope,report] of Object.entries(captures)) {
+                el(section, 'strong', undefined, scope);
+                el(section, 'p', 'gd-note', `${report.status.replace(/_/g, ' ')} · ${fmt(report.coverage.resolution_unresolved ?? null)} unresolved · ${report.omitted_units.length} omitted scopes`);
+            }
+        }
         const tech = details(this.body, 'Technical details');
         const dl = el(tech, 'dl', 'gd-kv');
         for (const [k, v] of [['Snapshot', o.facts.snapshot_fingerprint], ['Analysis', o.facts.analysis_id], ['Audit', o.facts.audit_id ?? 'none'], ['Export catalog', this.host.store?.generation ?? '—'], ['Partition levels', String(o.facts.levels.length)], ['Algorithm', String(o.facts.analysis_config.algorithm ?? '—')]]) { el(dl, 'dt', undefined, k); el(dl, 'dd', 'gd-mono', v); }
@@ -138,7 +152,7 @@ export class Sidebar {
         for (const f of files.slice(0, this.fileLimit)) {
             const d = M.directory(f);
             if (d !== dir) { dir = d; el(list, 'div', 'gd-nav-group', d || '/'); }
-            this.row(list, { key: `file:${side}:${f.id}`, label: M.fileName(f), meta: `${fmt(f.lines)} lines${f.isolated ? ' · no dependencies observed' : ''}`, dot: this.host.fileColour(side, f.id), target: { kind: 'file', side, id: f.id }, title: f.path });
+            this.row(list, { key: `file:${side}:${f.id}`, label: M.fileName(f), meta: `${languageName(f.language)} · ${fmt(f.lines)} lines${f.isolated ? ' · no dependencies observed' : ''}`, dot: this.host.fileColour(side, f.id), target: { kind: 'file', side, id: f.id }, title: f.path });
         }
         if (files.length > this.fileLimit) button(this.body, { label: `Show more (${files.length - this.fileLimit} remaining)`, icon: 'chevrons-down', cls: 'gd-quiet gd-wide', action: () => { this.fileLimit += 200; this.render(); } });
     }

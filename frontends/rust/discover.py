@@ -4,8 +4,12 @@ import tomllib
 
 from common import require
 
+SHARED_ROOT = True
+IGNORED = {'vendor','vendors','vendored','third_party','third-party'}
+
 
 def discover(root, paths):
+    paths = [p for p in paths if not any(d in IGNORED for d in p.relative_to(root).parts[:-1])]
     manifests = {p.parent:tomllib.loads(p.read_text(encoding='utf-8'))
                  for p in paths if p.name=='Cargo.toml'}
     if not manifests:

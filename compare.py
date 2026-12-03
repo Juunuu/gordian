@@ -87,11 +87,28 @@ def compatibility(a,b,cm,requested,after_requested=None):
                       any(x['coverage'].get(k, 0) != y['coverage'].get(k, 0)
                           for k in ('reference_sites_unresolved', 'destination_without_source', 'origin_without_source')) or
                       candidate_unscoped or (unresolved_count_changed and not unresolved_totals_match))
-    warning = global_warning or unresolved_count_changed
+    scoped = all('captures' in p for s in (x,y) for p in s['producers'].values())
+    affected_producers = []
+    if scoped:
+        # Capture-level reports preserve the origin of diagnostics and omissions.
+        # Unscoped evidence and inconsistent totals still require a global warning.
+        global_warning = candidate_unscoped or (unresolved_count_changed and not unresolved_totals_match)
+        def signature(report):
+            return (report['status'], sorted(report['omitted_units'],key=canonical), report['diagnostics'],
+                    tuple(report['coverage'].get(k) for k in
+                          ('reference_sites_unresolved','destination_without_source','origin_without_source')))
+        for p in sorted(x['producers'].keys() & y['producers'].keys()):
+            u,v=x['producers'][p]['captures'],y['producers'][p]['captures']
+            if u.keys()!=v.keys() or any(signature(u[k])!=signature(v[k]) or
+                    'degraded_static' in (u[k]['status'],v[k]['status']) for k in u.keys() & v.keys()):
+                affected_producers.append(p)
+    warning = global_warning or unresolved_count_changed or bool(affected_producers)
+    if affected_producers: issues.append('Producer coverage changed or degraded: '+', '.join(affected_producers))
     if warning: issues.append('Coverage or diagnostics changed; missing observations are not verified removals.')
     status='incompatible' if incompatible and not selected else 'not-comparable' if not selected else 'partial' if any(excluded) or changed or warning or incompatible else 'equivalent-observed-configuration'
     return selected,dict(status=status,selection_changes=changed,excluded_before=excluded[0],excluded_after=excluded[1],
         incompatible_fields=incompatible,coverage_warning=warning,global_coverage_warning=global_warning,degraded_capture=degraded,limitations=issues,
+        **({'producer_coverage_warnings':affected_producers} if scoped else {}),
         before={k:(sorted(x[k],key=canonical) if k=='omitted_units' else x[k]) for k in ('status','coverage','diagnostics','omitted_units')},after={k:(sorted(y[k],key=canonical) if k=='omitted_units' else y[k]) for k in ('status','coverage','diagnostics','omitted_units')}), right_unresolved
 
 
@@ -177,6 +194,8 @@ def pair_changes(a,b,ga,gb,fm,cm,compat,unresolved,ma,mb,sides=None):
         elif u and any(count > cv[key] and (fm.get(u['source']), cm[key[2]], key[0]) in unresolved
                        for key, count in cu.items()):
             flags.append('candidate origin has unresolved observations of this kind')
+        for producer in sorted({a.contexts[k[2]]['producer'] for k in cu.keys() | cv.keys()} & set(compat.get('producer_coverage_warnings',()))):
+            flags.append('producer coverage changed: '+producer)
         if any(side=='after' or i not in fm for side,i in p):flags.append('endpoint correspondence unavailable')
         for side,i in p:
             if side!='before' or i not in fm:continue
