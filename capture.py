@@ -87,8 +87,10 @@ def frontend_options(values):
 
 
 def publish(bundle, output):
+    from boundaries import resolve_bundle
     from graph import project
     from vault import write_vault
+    resolve_bundle(bundle)
     snapshot, paths = load_bundle(bundle)
     graph = project(snapshot)
     write_vault(bundle/'vault', snapshot, graph, paths)

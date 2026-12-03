@@ -116,12 +116,17 @@ export function extract(root, output) {
             for(let a=n.parent;a&&!ts.isSourceFile(a);a=a.parent) if(entityNode(a)) return entity(a);
             return null;
         }
-        function relation(n,native,facets,resolution,decl=null,alternate=[],targetFile=null) {
+        function relation(n,native,facets,resolution,decl=null,alternate=[],targetFile=null,boundary=null) {
             const sf=n.getSourceFile(), loc=site(sf,n);
             const target=decl&&!ts.isSourceFile(decl)?entity(decl):null;
             const dest=target?entities.get(target).source:decl?site(decl.getSourceFile(),ts.isSourceFile(decl)?null:decl):targetFile?{file:file(targetFile).id,bytes:null}:nullsite;
             const evidence={};
             if(alternate.length) evidence.locations=Object.fromEntries(alternate.filter(d=>d!==decl).map((d,i)=>['declaration_'+i,site(d.getSourceFile(),ts.isSourceFile(d)?null:d)]));
+            if(boundary) {
+                evidence.metadata={boundary_candidate:boundary.fact};
+                if(boundary.argument) (evidence.locations??={}).boundary_argument=site(sf,boundary.argument);
+                if(boundary.binding) (evidence.locations??={}).boundary_binding=site(sf,boundary.binding);
+            }
             const row={kind:native,facets,context:ctx,owner:owner(n),target,site:loc,target_site:target?null:dest,from_file:loc.file,to_file:dest?.file??null,resolution,evidence};
             intern(relationships,row);
             files.get(loc.file).referenced=true;
@@ -155,6 +160,35 @@ export function extract(root, output) {
             const sf=n.getSourceFile();
             return ds.length>0||!!sf.commonJsModuleIndicator||/\.[cm]?[jt]s$/.test(sf.fileName)&&sf.impliedNodeFormat===ts.ModuleKind.CommonJS;
         }
+        function globalInvoke(n) {
+            // Exact global API chain, not a locally shadowed globalThis.
+            for(const name of ['invoke','core','__TAURI__']) {
+                if(!ts.isPropertyAccessExpression(n)||n.name.text!==name) return false;
+                n=n.expression;
+            }
+            if(!ts.isIdentifier(n)||n.text!=='globalThis') return false;
+            const s=checker.getSymbolAtLocation(n);
+            return !!s && s.getName()==='globalThis' && !(s.declarations?.length);
+        }
+        function tauriBoundary(n,ds,d) {
+            if(!ts.isCallExpression(n)) return null;
+            let binding=null, bindingNode=null;
+            // The actual compiler-resolved package declaration must identify
+            // invoke; a local declaration with that spelling is insufficient.
+            const decls=[...new Set([...ds,...(d?[d]:[])])];
+            const packageInvoke=x=>named(x)==='invoke' &&
+                /(?:^|[\\/])node_modules[\\/]@tauri-apps[\\/]api[\\/](?:core|tauri)\.(?:d\.)?[cm]?[jt]s$/.test(x.getSourceFile().fileName);
+            if(decls.length && decls.every(packageInvoke)) binding='package';
+            else if(globalInvoke(n.expression)) binding='global';
+            else if(ds.length===1 && ts.isParameter(ds[0]) && ds[0].initializer && globalInvoke(ds[0].initializer)) {
+                // Injectable default contract, not proof of the runtime value.
+                binding='global-default';bindingNode=ds[0].initializer;
+            }
+            if(!binding) return null;
+            const arg=n.arguments[0];
+            return {fact:{mechanism:'tauri.command',selector:arg&&ts.isStringLiteralLike(arg)?arg.text:null,binding},
+                argument:arg??null,binding:bindingNode};
+        }
         function call(n) {
             const expression=n.expression;
             if(ts.isCallExpression(n)&&expression.kind===ts.SyntaxKind.ImportKeyword) return moduleRelation(n,n.arguments[0],'dynamic_import');
@@ -163,12 +197,13 @@ export function extract(root, output) {
             const signature=checker.getResolvedSignature(n), d=signature?.getDeclaration();
             const symbol=checker.getSymbolAtLocation(ts.isPropertyAccessExpression(expression)?expression.name:expression);
             const ds=declarations(symbol);
+            const boundary=tauriBoundary(n,ds,d);
             // Signature evidence is not proof of the concrete implementation.
             // Only a unique directly named function definition supplies a static call target.
             const direct=!!d&&ts.isIdentifier(expression)&&ts.isFunctionDeclaration(d)&&!!d.body&&ds.length===1&&ds[0]===d;
-            if(d?.getSourceFile()) relation(n,native,['behaviour'],direct?'resolved':'contract',d,ds);
+            if(d?.getSourceFile()) relation(n,native,['behaviour'],direct?'resolved':'contract',d,ds,null,boundary);
             else if(ds.length===1&&ts.isClassLike(ds[0])&&ts.isNewExpression(n)) relation(n,native,['behaviour'],'contract',ds[0]);
-            else relation(n,native,['behaviour'],ts.isIdentifier(expression)&&!symbol?'unresolved':'indirect',null,ds);
+            else relation(n,native,['behaviour'],ts.isIdentifier(expression)&&!symbol?'unresolved':'indirect',null,ds,null,boundary);
         }
         function visit(n) {
             if(entityNode(n)) entity(n);

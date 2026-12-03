@@ -246,7 +246,7 @@ class Observations:
         self.definitions[key] = ident
         return ident
 
-    def emit(self, path, owner, kind, facets, span, candidates=(), contract=False, indirect=False):
+    def emit(self, path, owner, kind, facets, span, candidates=(), contract=False, indirect=False, boundary=None):
         source = self.file(path, True)
         targets = sorted(set(candidates))
         target = targets[0] if len(targets)==1 and not indirect else None
@@ -261,6 +261,10 @@ class Observations:
                 self.files[location['file']]['referenced'] = True
         evidence = {'references':{f'alternative_{i}':{'table':'entities','id':v}
                                     for i,v in enumerate(targets) if v != target}}
+        if boundary:
+            fact, argument = boundary
+            evidence['metadata'] = {'boundary_candidate':fact}
+            evidence['locations'] = {'boundary_argument':{'file':source,'bytes':argument}}
         self.intern(self.relationships, dict(kind=kind, facets=sorted(facets), context=self.context,
             owner=owner, target=target, site={'file':source,'bytes':span}, target_site=dest,
             from_file=source, to_file=dest['file'] if dest else None,
@@ -346,7 +350,7 @@ class Operations(ast.NodeVisitor):
             return line, column
         return node.lineno, self.source.character(node.lineno,node.col_offset)
 
-    def operation(self, node, kind, facets, contract=False, indirect=False, position=None):
+    def operation(self, node, kind, facets, contract=False, indirect=False, position=None, call=None):
         line, column = position or self.location(node)
         names = self.query(line,column)
         targets = [self.obs.declaration(n) for n in names]
@@ -368,7 +372,8 @@ class Operations(ast.NodeVisitor):
         if not targets:
             self.unresolved += 1
         self.considered += 1
-        self.obs.emit(self.path,self.owner,kind,facets,self.source.span(node),targets,contract,indirect)
+        self.obs.emit(self.path,self.owner,kind,facets,self.source.span(node),targets,contract,indirect,
+                      self.process_boundary(call,names) if call is not None else None)
         return names
 
     def expression(self, node, kind, facets, contract=False):
@@ -412,7 +417,7 @@ class Operations(ast.NodeVisitor):
     def visit_Call(self,node):
         function = node.func
         if isinstance(function,(ast.Name,ast.Attribute)):
-            names = self.operation(function,'call',['behaviour'])
+            names = self.operation(function,'call',['behaviour'],call=node)
             if isinstance(function,ast.Attribute):
                 self.visit(function.value)
             # Recognize the mechanism by its semantic definition, not its spelling.
@@ -426,6 +431,88 @@ class Operations(ast.NodeVisitor):
             self.visit(argument)
         for keyword in node.keywords:
             self.visit(keyword.value)
+
+    def standard(self, name, qualified):
+        if name.full_name not in qualified:
+            return False
+        if name.module_path is None:
+            return name.full_name.startswith('builtins.')
+        path = Path(name.module_path).resolve()
+        typeshed = Path(self.obs.jedi.__file__).resolve().parent/'third_party'/'typeshed'/'stdlib'
+        stdlib = Path(sysconfig.get_path('stdlib')).resolve()
+        return path.is_relative_to(typeshed) or (path.is_relative_to(stdlib) and
+            not any(path.is_relative_to(p) for p in self.obs.roots))
+
+    def standard_node(self,node,qualified):
+        if not isinstance(node,(ast.Name,ast.Attribute)):
+            return False
+        names=self.query(*self.location(node))
+        return len(names)==1 and self.standard(names[0],qualified)
+
+    def script_path(self,node,allow_alias=True):
+        # A small explicit expression grammar, not a Python interpreter.
+        if isinstance(node,ast.Call) and len(node.args)==1 and not node.keywords:
+            if self.standard_node(node.func,{'builtins.str'}):
+                return self.script_path(node.args[0],allow_alias)
+        if isinstance(node,ast.BinOp) and isinstance(node.op,ast.Div) and isinstance(node.right,ast.Constant):
+            value=node.right.value
+            if isinstance(value,str) and value and not any(p in ('','.','..') for p in value.split('/')) and '\\' not in value and ':' not in value:
+                base=self.script_path(node.left,allow_alias)
+                return base/value if base is not None else None
+        if isinstance(node,ast.Attribute) and node.attr=='parent':
+            call=node.value
+            if isinstance(call,ast.Call) and not call.args and not call.keywords and isinstance(call.func,ast.Attribute) and call.func.attr=='resolve':
+                path=call.func.value
+                if isinstance(path,ast.Call) and len(path.args)==1 and not path.keywords and self.standard_node(path.func,{'pathlib.Path'}):
+                    arg=path.args[0]
+                    if isinstance(arg,ast.Name) and arg.id=='__file__' and not self.bound_names('__file__'):
+                        return self.path.parent
+        if allow_alias and isinstance(node,ast.Name):
+            assignments=[s for s in self.process_tree.body if isinstance(s,ast.Assign) and
+                         len(s.targets)==1 and isinstance(s.targets[0],ast.Name) and s.targets[0].id==node.id]
+            if len(assignments)==1 and self.bound_names(node.id)==1:
+                stmt=assignments[0]
+                names=self.query(*self.location(node))
+                if len(names)==1 and names[0].module_path and Path(names[0].module_path).resolve()==self.path and names[0].line==stmt.lineno:
+                    return self.script_path(stmt.value,False)
+        return None
+
+    def bound_names(self,name):
+        return sum((isinstance(n,ast.Name) and n.id==name and isinstance(n.ctx,(ast.Store,ast.Del))) or
+                   (isinstance(n,ast.arg) and n.arg==name) or
+                   (isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and n.name==name) or
+                   (isinstance(n,ast.alias) and (n.asname or n.name.split('.')[0])==name) or
+                   (isinstance(n,ast.ExceptHandler) and n.name==name)
+                   for n in ast.walk(self.process_tree))
+
+    def process_boundary(self,node,names):
+        apis={'subprocess.'+v for v in ('run','call','check_call','check_output','Popen')}
+        if len(names)!=1 or not self.standard(names[0],apis):
+            return None
+        fact={'mechanism':'process.script','selector':None,'binding':None}
+        # Retain the attempt for dynamic or unsupported forms, but never create
+        # a concrete destination from them.
+        if any(k.arg in (None,'shell','executable') for k in node.keywords):
+            return fact,self.source.span(node)
+        if not node.args or not isinstance(node.args[0],(ast.List,ast.Tuple)):
+            return fact,self.source.span(node)
+        argv=node.args[0].elts
+        if len(argv)<2:
+            return fact,self.source.span(node)
+        exe=argv[0]
+        if isinstance(exe,ast.Constant) and exe.value in ('node','python','python3'):
+            interpreter='node' if exe.value=='node' else 'python'
+        elif self.standard_node(exe,{'sys.executable'}):
+            interpreter='python'
+        else:
+            return fact,self.source.span(node)
+        if not hasattr(self,'process_tree'):
+            self.process_tree=self.source.parse_tree()
+        script=self.script_path(argv[1])
+        fact['binding']=interpreter
+        if script is not None and script.is_relative_to(self.obs.root):
+            fact['selector']='workspace/'+script.relative_to(self.obs.root).as_posix()
+        return fact,self.source.span(argv[1])
 
     def import_mechanism(self,name):
         if name.full_name not in ('importlib.import_module','builtins.__import__'):

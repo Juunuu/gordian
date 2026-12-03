@@ -127,6 +127,35 @@ def verify_snapshot(s):
         source=site_file(r['site']) or (site_file(entities[r['owner']]['source']) if r['owner'] else None)
         dest=site_file(entities[r['target']]['source']) if r['target'] else site_file(r['target_site'])
         require(source==r['from_file'] and dest==r['to_file'],'File projection differs from evidence')
+    # Resolution is a canonical enrichment, not another graph or capture context.
+    # Reports are optional for older snapshots and original producer bundles.
+    reports=s.get('boundary_resolution',{})
+    require(isinstance(reports,dict),'Invalid boundary reports')
+    counts={}
+    for r in relations.values():
+        resolver=r['evidence'].get('metadata',{}).get('resolver')
+        if resolver is None:
+            continue
+        require(isinstance(resolver,str) and resolver in reports and r['kind']==resolver,
+                'Unreported boundary relationship')
+        require(r['resolution'] in ('contract','indirect','unresolved') and r['context'] is not None
+                and r['from_file'] is not None,'Invalid boundary relationship')
+        require((r['resolution']=='contract')==(r['to_file'] is not None),
+                'Boundary resolution differs from destination evidence')
+        require(r['to_file'] is None or files[r['to_file']]['workspace'],
+                'Boundary destination is not a workspace source')
+        key=(resolver,r['resolution'])
+        counts[key]=counts.get(key,0)+1
+    for name,report in reports.items():
+        require(isinstance(name,str) and bool(name) and isinstance(report,dict) and
+                type(report.get('version')) is int and report['version']>0,
+                'Invalid boundary resolver identity')
+        deps=report.get('producers')
+        require(isinstance(deps,list) and deps==sorted(set(deps)) and set(deps)<=producers.keys(),
+                'Invalid boundary producer dependencies')
+        expected={state:counts.get((name,state),0) for state in ('contract','indirect','unresolved')}
+        expected['considered']=sum(expected.values())
+        require(report.get('coverage')==expected,'Boundary coverage differs from records')
     for r in s['file_coverage']:
         link(r.get('module'),modules,True);link(r['context'],contexts);span(r['site'])
         require(not r.get('module') or r['context']==modules[r['module']]['context'], 'Coverage context differs from module')
