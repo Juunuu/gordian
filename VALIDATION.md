@@ -497,3 +497,62 @@ Single GitHub-hosted run measurements (not a benchmark distribution): frontend 4
 **NOT RUN:** Bookling real-project capture (private repository, branch `dev/tauri-persistence` inspected at `18a532762454a6387b685df7b09045333f235bc6`; package uses ES modules and `#bookling/*` imports, but authorised checkout into the runner was unavailable). P7 does not modify Bookling. Native Rust build/Clippy and native semantic witnesses were not rerun; native producer and shared core are unchanged from P6 and the portable suites pass. Representative Bawi regression, Bookling resource/architectural acceptance and physical Obsidian desktop acceptance remain outstanding. No Python frontend or polyglot orchestration added.
 
 Reproduce: `npm ci --ignore-scripts --prefix frontends/ecmascript`; `npm test --prefix frontends/ecmascript`; `bash test.sh --python-only`; `npm ci --ignore-scripts --prefix obsidian`; `npm test --prefix obsidian`; `npm run build --prefix obsidian`. The temporary GitHub Actions workflow was removed after acceptance. For the exact historical self-capture and loader commands, see the [validated workflow revision](https://github.com/Juunuu/gordian/blob/5ec581dd041ada1ffa207871af21ee1d16a8e7d6/.github/workflows/p7-check.yml). Subsequent validation is performed locally.
+
+## P8 — Python semantic frontend (2026-12-03)
+
+Base: P7 `e0f4479251516ac6f0316268dbd4f9844604f8aa`. No canonical schema, analytical core, Rust/ECMAScript frontend or Observatory modifications. Python producer: 729 physical lines in two production files, Jedi 0.20.0 and Parso 0.8.7. The local runtime is CPython 3.13.5 on Linux, NetworkX 3.6.1. Direct Git checkout was unavailable; the frontend, tests and exercised core modules were reconstructed from GitHub file contents and their Git blob hashes verified.
+
+**Executed, passed:** seven independent Python semantic witnesses, including ambiguity, forward-reference uncertainty, namespace/src/stubs and extensionless scripts, dependency configuration, byte offsets and deterministic repeat, nonexecution of inspected source and interpreter hooks, and an actual native extension with a detectable initialization side effect. Final suite: 7/7 in 8.91 seconds. A two-file independent capture also succeeded with PATH=/nonexistent, using only the absolute trusted Python executable. Canonical verification, all four file projections, Behaviour community analysis and its structural validation passed on actual observations. With site packages disabled (python -S), verification, projection and validation of the saved structural analysis passed with both Jedi and NetworkX unavailable.
+
+**Partial self-analysis:** 11 files from Gordian, not a full repository capture: common, snapshot, evidence, graph, measure, naming, analysis, roles and the Python frontend's two modules plus its earlier test file. Final production frontend version. Single-run measurements (not a distribution):
+
+| Measurement | Result |
+| --- | ---: |
+| Wall time (worker) | 16.21 s |
+| Peak worker RSS | 219,576 KiB |
+| Workspace / nonworkspace sources | 11 / 44 |
+| Entities | 1,499 |
+| Relationships | 4,312 |
+| Resolved / contract / indirect / unresolved | 2,511 / 1,343 / 72 / 386 |
+| Semantic errors | 0 |
+| Directed pairs (combined / behaviour / structure / API) | 21 / 21 / 0 / 21 |
+| Canonical bundle including captured sources and run.json | 5,209,013 bytes |
+
+Behaviour produced three final communities: graph/analysis/measure/naming/evidence; Python frontend/tests/common/snapshot; isolated roles.py. Seven directed pairs connect the former core community to the latter via common and snapshot. This is useful evidence of the common canonical boundary, not proof of the whole architecture. The small captured subset has no cross-file Structure pairs; the semantic witnesses independently cover inheritance and annotation relationships. The extensionless CLI is covered synthetically but not in this real subset.
+
+**NetworkX:** attempted an actual copy of the installed 3.6.1 source (580 Python files). An intermediate frontend run timed out at 240 seconds with no published bundle; sampled worker RSS reached 1,092,044 KiB, not a measured peak. This motivated compact ASCII position indexes and per-file AST processing. Final full-scale extraction, resource distribution and NetworkX architectural findings are outstanding.
+
+**Not executed:** integrated CLI capture; full Gordian self-analysis; audit, context, historical comparison/configuration compatibility through the core, Markdown/Observatory export and artifact loading from Python observations; existing Python core, ECMAScript and Observatory acceptance suites; cross-platform and Python-version matrix; native Rust acceptance (unchanged); physical Obsidian acceptance. No hosted runner or workflow was introduced. External input stability remains incomplete. P8 is an implemented and independently witnessed producer, not full P8 real-project acceptance.
+
+Reproduce locally from a trusted checkout and fresh output paths:
+
+```bash
+python -m pip install -r requirements-analysis.txt
+python -m pip install -r frontends/python/requirements.txt
+python -m unittest discover -s frontends/python/tests -v
+bash test.sh --python-only
+npm ci --ignore-scripts --prefix frontends/ecmascript
+npm test --prefix frontends/ecmascript
+npm ci --ignore-scripts --prefix obsidian
+npm test --prefix obsidian
+npm run build --prefix obsidian
+
+map="$(mktemp -d)/gordian-python"
+./gordian extract "$PWD" --frontend python --output "$map"
+./gordian verify "$map"
+for lens in combined behaviour structure api; do
+    ./gordian analyse "$map" --lens "$lens"
+    ./gordian verify "$map" --analysis "$map/analysis-$lens.json"
+done
+./gordian audit "$map" --analysis "$map/analysis-behaviour.json"
+./gordian verify "$map" --analysis "$map/analysis-behaviour.json" --audit "$map/audit-community.json"
+./gordian context "$map" --file gordian --detail evidence --max-bytes 8192
+./gordian export "$map" --analysis "$map/analysis-behaviour.json" --audit "$map/audit-community.json" --output "$map-architecture"
+./gordian export "$map" --analysis "$map/analysis-behaviour.json" --observatory --output "$map-observatory"
+# Capture another revision with identical semantic settings, then compare.
+# ./gordian compare "$map" /path/to/second-bundle --lens behaviour
+# For NetworkX, use an unmodified checkout of release networkx-3.6.1.
+# python -I frontends/python/extract.py /path/to/networkx --output /path/to/fresh-bundle
+```
+
+Observatory loader acceptance must use the generated Python artifacts in addition to its existing tests. See the Python frontend README for exact execution assumptions and semantic limitations. No P9/P10 changes.
