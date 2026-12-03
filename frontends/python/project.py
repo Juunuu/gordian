@@ -1,5 +1,6 @@
 """Static Python source discovery and byte positions; no project execution."""
 import ast
+import configparser
 import hashlib
 import io
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import tokenize
 import tomllib
+import unicodedata
 
 EXCLUDED = {
     'venv', 'virtualenv', 'env', 'site-packages', 'dist-packages', '__pycache__',
@@ -53,9 +55,23 @@ def configuration(root, configs):
         roots.add(directory)
         if (directory / 'src').is_dir() and not (directory / 'src').is_symlink():
             roots.add(directory / 'src')
-        if path.name != 'pyproject.toml':
-            issues.append('setup.cfg is inventoried; custom package mappings are not interpreted: '
-                          + path.relative_to(root).as_posix())
+        if path.name == 'setup.cfg':
+            try:
+                cfg = configparser.ConfigParser(interpolation=None)
+                cfg.read_string(data.decode('utf-8'))
+                if cfg.has_option('metadata','name'):
+                    packages[directory.relative_to(root).as_posix()] = cfg.get('metadata','name')
+                for mapping in cfg.get('options','package_dir',fallback='').splitlines():
+                    if not mapping.strip():
+                        continue
+                    key, sep, value = mapping.partition('=')
+                    candidate = (directory / value.strip()).resolve()
+                    if sep and not key.strip() and candidate.is_relative_to(root) and candidate.is_dir():
+                        roots.add(candidate)
+                    else:
+                        issues.append('Unsupported setup.cfg package mapping: '+path.relative_to(root).as_posix())
+            except (configparser.Error, UnicodeError, OSError):
+                issues.append('Unreadable setup.cfg: '+path.relative_to(root).as_posix())
             continue
         try:
             doc = tomllib.loads(data.decode('utf-8'))
@@ -79,7 +95,7 @@ def configuration(root, configs):
 
 class Source:
     """One physical source; AST byte columns and Jedi character columns differ."""
-    def __init__(self, raw, path):
+    def __init__(self, raw, path, parse=True):
         self.raw = raw
         self.path = path
         self.text = None
@@ -104,7 +120,8 @@ class Source:
                     columns.append(columns[-1] + len(char.encode('utf-8')))
                 self.lines.append((offset, columns, line))
                 offset += len(physical.encode('utf-8'))
-            self.tree = ast.parse(text, filename=str(path), type_comments=True)
+            if parse:
+                self.tree = ast.parse(text, filename=str(path), type_comments=True)
         except (SyntaxError, UnicodeError, LookupError, ValueError) as exc:
             self.error = type(exc).__name__
 
@@ -124,5 +141,10 @@ class Source:
                 self.byte(node.end_lineno, node.end_col_offset)]
 
     def name_span(self, line, column, name):
-        start = self.position(line, column)
-        return [start, start + len(name.encode('utf-8'))]
+        offset, columns, text = self.lines[line-1]
+        end = column
+        while end < len(text) and ('a'+text[end]).isidentifier():
+            end += 1
+        if unicodedata.normalize('NFKC', text[column:end]) != unicodedata.normalize('NFKC',name):
+            return None
+        return [offset+columns[column], offset+columns[end]]
