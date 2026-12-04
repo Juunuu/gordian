@@ -437,7 +437,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
     ep,ec,ek=selection(s,evidence_lens,dp['contexts'] if contexts is None else contexts,kinds)
     rows=retrieve_records(ev,scope,ep,ek,related=related,ids=evidence_ids)
     require(not change or (related is None and evidence_ids is None and evidence_scope is None), 'Change scenarios cannot be combined with related-file, evidence-id or evidence-scope filters')
-    candidates=change_candidates(ev,scope,rows,ep,change) if change else []
+    scenario_candidates=change_candidates(ev,scope,rows,ep,change) if change else []
     require(evidence_scope is None or evidence_scope in EVIDENCE_SCOPES,'Unknown evidence scope')
     if evidence_scope and evidence_scope!='all':rows=[r for r in rows if category(r,ev.files)==evidence_scope]
     categories=defaultdict(list)
@@ -463,7 +463,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
               source_policy='primary + supporting' if supporting else 'primary' if include_source else 'none',
               max_bytes=budget, retrieval='Repeat scope with --detail evidence or --detail complete --output FILE; narrow with --related-file, --evidence-kind or --evidence-id. Complete output is canonical JSON; use contexts for full context IDs.')
     if change:
-        meta['change_scope']=dict(scenario=change,candidates=len(candidates),basis='Observed workspace relationships; potential investigation, not predicted changes.')
+        meta['change_scope']=dict(scenario=change,candidates=len(scenario_candidates),basis='Observed workspace relationships; potential investigation, not predicted changes.')
     coverage=Counter()
     for i in members:
         for c,counts_by_context in ev.coverage.get(i,{}).items():
@@ -518,7 +518,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
             yield entry,0,True
         if detail=='complete':
             yield from file_entries()
-            for item in candidates:yield item,0,False
+            for item in scenario_candidates:yield item,0,False
             for r in rows:yield dict(type='canonical',record=r),1,True
             return
         # Scope membership and origins precede occurrence detail.
@@ -526,7 +526,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
             ident=origin['origin']; label=ev.path(ident) if origin['method']=='file' else next((x['label'] for x in (audit['seams'] if origin['method']=='seam' else scope['partition']['communities']) if x['id']==ident),ident)
             yield dict(type='origin',method=origin['method'],origin=label,seeds=sorted(ev.path(i) for i in origin['seeds'])),0,False
         yield from file_entries()
-        for item in candidates:yield item,0,False
+        for item in scenario_candidates:yield item,0,False
         if first_support is not None:
             yield first_support,0,False
             for entry,mandatory in sources:yield entry,0,mandatory

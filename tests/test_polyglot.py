@@ -117,7 +117,8 @@ class Polyglot(unittest.TestCase):
             'detached/package': '[package]\nname="detached"\nedition.workspace=true\n',
             'detached/dependency': '[package]\nname="dependency"\nversion="0.1.0"\n[dependencies]\nserde.workspace=true\n',
             'detached/build': '[package]\nname="build"\nversion="0.1.0"\n[build-dependencies]\ncc.workspace=true\n',
-            'detached/target': '[package]\nname="target"\nversion="0.1.0"\n[target.\'cfg(unix)\'.dev-dependencies]\nlibc.workspace=true\n',
+            # 'target' directories are deliberately excluded by capture inventory.
+            'detached/target-dependency': '[package]\nname="target"\nversion="0.1.0"\n[target.\'cfg(unix)\'.dev-dependencies]\nlibc.workspace=true\n',
             'detached/lints': '[package]\nname="lints"\nversion="0.1.0"\n[lints]\nworkspace=true\n',
             'standalone': '[package]\nname="standalone"\nversion="0.1.0"\n[package.metadata]\nworkspace=true\n',
             'workspace': '[workspace]\nmembers=["member"]\nexclude=["excluded", "detached"]\n[workspace.package]\nedition="2024"\n',
