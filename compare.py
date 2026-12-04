@@ -275,9 +275,10 @@ def entity_changes(a,b,em,cm,params,ma,mb,sides):
 
 
 def measurements(ix,ev,m):
+    from measure import locality_scalars
     r=scope(ix,m)
     # Shared measurement definitions; do not duplicate edge lists in the comparison.
-    return {k:r[k] for k in ('source_lines','unavailable_source_files','statuses','internal_directed','incoming_directed','outgoing_directed','distinct_external_files','cohesion','conductance','boundary_concentration','relationship_composition')} | dict(files=len(m),source_bytes=sum(ev.files[i]['bytes'] for i in m if ev.files[i]['bytes'] is not None),reciprocal_pairs=len(r['reciprocal_file_pairs']))
+    return {k:r[k] for k in ('source_lines','unavailable_source_files','statuses','internal_directed','incoming_directed','outgoing_directed','distinct_external_files','cohesion','conductance','boundary_concentration','relationship_composition')} | dict(files=len(m),source_bytes=sum(ev.files[i]['bytes'] for i in m if ev.files[i]['bytes'] is not None),reciprocal_pairs=len(r['reciprocal_file_pairs'])) | locality_scalars(r)
 
 
 def overlap(before,after,fm):

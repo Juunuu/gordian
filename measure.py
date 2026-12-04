@@ -23,7 +23,7 @@ def prepare(snapshot, graph, paths, evidence=None):
         neighbours[a].add(b); neighbours[b].add(a)
     return dict(graph=graph, loc=loc, coverage=coverage, edges=edges, incident=incident,
                 neighbours=neighbours, volume=sum(map(len, neighbours.values())),
-                relations=evidence.relations)
+                relations=evidence.relations, entities=evidence.entities)
 
 
 def evidence_ids(index, pairs):
@@ -43,6 +43,89 @@ def edge_summary(index, pairs):
 def source_size(index, members):
     members = set(members)
     return sum(index['loc'].get(i,0) for i in members), sorted(members-index['loc'].keys())
+
+
+LOCALITY_HOPS = 3
+
+
+def expansion(index, members, direction):
+    """Cumulative observed file reach, not required reading or runtime impact."""
+    seen = set(members)
+    frontier = set(members)
+    rows = []
+    for hop in range(LOCALITY_HOPS + 1):
+        if hop:
+            following = set()
+            for i in frontier:
+                for a, b in index['incident'].get(i, ()):
+                    if direction != 'incoming' and a == i:
+                        following.add(b)
+                    if direction != 'outgoing' and b == i:
+                        following.add(a)
+            frontier = following - seen
+            seen.update(frontier)
+        lines, missing = source_size(index, seen)
+        rows.append(dict(hop=hop, files=len(seen), source_lines=lines,
+                         unavailable_source_files=len(missing)))
+    return rows
+
+
+def semantic_boundary(index, pairs):
+    """Observed target entities in the selected projection, not declared API.
+
+    Keep context-specific entity identities distinct. Targetless occurrences
+    remain explicit; directed pairs recover exact evidence from the projection.
+    """
+    targets = defaultdict(set)
+    counts = Counter()
+    missing = 0
+    for a, b in pairs:
+        for rid in index['edges'][a, b]['evidence']:
+            target = index['relations'][rid]['target']
+            if target is None:
+                missing += 1
+                continue
+            targets[target].add((a, b))
+            counts[target] += 1
+    return dict(unknown_target_records=missing, targets=[
+        dict(entity=i, label=index['entities'][i].get('qualified') or
+             index['entities'][i].get('name') or index['entities'][i]['kind'],
+             kind=index['entities'][i]['kind'], records=counts[i],
+             file_edges=[list(p) for p in sorted(targets[i])])
+        for i in sorted(targets, key=lambda i: (-counts[i], i))])
+
+
+def locality(index, members, groups):
+    inbound = {b for a, b in groups['incoming']}
+    outbound = {a for a, b in groups['outgoing']}
+    boundary = inbound | outbound
+    n = len(members)
+    return dict(
+        interior=sorted(members - boundary),
+        incoming_boundary=sorted(inbound), outgoing_boundary=sorted(outbound),
+        boundary_files=len(boundary),
+        permeability=len(boundary)/n if n else None,
+        incoming_permeability=len(inbound)/n if n else None,
+        outgoing_permeability=len(outbound)/n if n else None,
+        interface={d: semantic_boundary(index, groups[d]) for d in ('incoming','outgoing')},
+        expansion={d: expansion(index, members, d) for d in ('incoming','outgoing','combined')})
+
+
+def locality_scalars(row):
+    """Small common summary for historical comparison and bounded context."""
+    loc = row['locality']
+    return dict(boundary_files=loc['boundary_files'],
+                permeability=loc['permeability'],
+                incoming_permeability=loc['incoming_permeability'],
+                outgoing_permeability=loc['outgoing_permeability'],
+                consumed_entities=len(loc['interface']['incoming']['targets']),
+                dependency_entities=len(loc['interface']['outgoing']['targets']),
+                incoming_unknown_targets=loc['interface']['incoming']['unknown_target_records'],
+                outgoing_unknown_targets=loc['interface']['outgoing']['unknown_target_records'],
+                incoming_1hop_lines=loc['expansion']['incoming'][1]['source_lines'],
+                outgoing_1hop_lines=loc['expansion']['outgoing'][1]['source_lines'],
+                combined_2hop_lines=loc['expansion']['combined'][2]['source_lines'],
+                combined_2hop_unavailable=loc['expansion']['combined'][2]['unavailable_source_files'])
 
 
 def scope(index, members):
@@ -67,7 +150,7 @@ def scope(index, members):
     lines, missing = source_size(index,members); ext_lines, ext_missing = source_size(index,external)
     counts = Counter(a if a in members else b for a,b in groups['incoming']+groups['outgoing'])
     boundary_total = sum(counts.values())
-    return dict(members=sorted(members), source_lines=lines, unavailable_source_files=len(missing),
+    return dict(locality=locality(index,members,groups), members=sorted(members), source_lines=lines, unavailable_source_files=len(missing),
         unavailable_members=missing, external_source_lines=ext_lines, unavailable_external_files=ext_missing,
         statuses=dict(sorted(Counter(graph['nodes'][i]['status'] for i in members).items())),
         active_contexts=sorted({c for i in members for c in graph['nodes'][i]['active_contexts']}),

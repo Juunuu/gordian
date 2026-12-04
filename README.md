@@ -157,6 +157,22 @@ An audit island is a connected primary review scope selected against a captured 
 
 Seams expose directional dependencies between communities. Use them to investigate concentrated coupling, cycles and subsystem boundaries before undertaking a redesign.
 
+### Architectural locality (P13)
+
+Community and audit-island measurements include directional boundary participation,
+interior files, context-specific consumed and dependency entities (with targetless
+record counts), and cumulative incoming/outgoing/combined file reach from zero
+through three hops. Source lines count available captured files once; unavailable
+files are reported separately. The observed interface is not the declared public
+API, and graph reach is not required agent reading or predicted runtime impact.
+These measurements are derived from the selected projection, not discovery weights.
+Use the existing audit topology for actual file SCCs and quotient cycle components
+(which are distinct). Use symbol context for consumers of a particular entity;
+an implementation change does not necessarily affect every reachable consumer.
+Locality summaries participate in existing historical comparisons and bounded
+community context. The Observatory exposes detailed locality in community and
+island dashboards and scalar comparisons. Regenerate pre-P13 analyses and exports.
+
 ### 5. Retrieve engineering context
 
 Instead of supplying a coding agent with an entire repository, retrieve a compact briefing about the part under investigation.

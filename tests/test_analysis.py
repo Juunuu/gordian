@@ -78,6 +78,31 @@ class Analysis(unittest.TestCase):
         self.root=Path(td.name);self.bundle=self.root/'bundle'
         self.s,self.paths,self.ids,self.cx,self.cy,self.ev=fixture(self.bundle)
 
+    def test_locality_observed_direction_and_reach(self):
+        from measure import prepare, scope, locality_scalars
+        i = self.ids
+        graph = project(self.s)
+        index = prepare(self.s, graph, self.paths)
+        row = scope(index, {i['a'], i['b']})
+        loc = row['locality']
+        self.assertEqual(loc['incoming_boundary'], [i['b']])
+        self.assertEqual(loc['outgoing_boundary'], sorted([i['a'], i['b']]))
+        self.assertEqual(loc['interior'], [])
+        self.assertEqual(loc['incoming_permeability'], .5)
+        self.assertEqual(loc['outgoing_permeability'], 1)
+        self.assertEqual(len(loc['interface']['incoming']['targets']), 1)
+        self.assertEqual(len(loc['interface']['outgoing']['targets']), 2)
+        self.assertEqual([p['files'] for p in loc['expansion']['incoming']], [2,3,3,3])
+        self.assertEqual([p['files'] for p in loc['expansion']['outgoing']], [2,4,5,5])
+        self.assertEqual([p['files'] for p in loc['expansion']['combined']], [2,5,6,6])
+        self.assertEqual(locality_scalars(row)['combined_2hop_lines'], 12)
+        isolated = scope(index, {i['e']})['locality']
+        self.assertEqual(isolated['interior'], [i['e']])
+        self.assertEqual(isolated['permeability'], 0)
+        self.assertEqual([p['files'] for p in isolated['expansion']['combined']], [1,1,1,1])
+        filtered = scope(prepare(self.s, project(self.s, lens='behaviour'), self.paths), {i['a'],i['b']})['locality']
+        self.assertEqual(filtered['interface']['outgoing']['targets'], [])
+
     def test_filter_before_aggregation(self):
         a,b=self.ids['a'],self.ids['b']
         # a->b has a behavioural edge only in alpha and type only in beta.

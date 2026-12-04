@@ -236,6 +236,7 @@ export class Dashboard {
             }
             const boundary = Object.entries((r.boundary_participation as Record<string, number>) ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
             if (boundary.length) { const b = this.section(rec, 'Boundary files', 'Members with the most dependencies crossing the boundary.'); C.ranked(b, boundary.map(([f, v]) => ({ label: M.fileName(o.files.get(f), f.slice(0, 10)), hint: o.files.get(f)?.path, value: v, dot: colour, action: () => this.host.selectTarget({ kind: 'file', side, id: f }) })), { unit: 'deps', limit: 8 }); }
+            this.locality(rec, o, r.locality);
             const cov = r.coverage as Record<string, number> | undefined;
             if (cov && Object.keys(cov).length) {
                 const c = this.section(rec, 'Coverage', 'References examined while extracting this community’s relationships.');
@@ -251,6 +252,43 @@ export class Dashboard {
         }
         const mem = this.section(body, 'Member files');
         this.paged(mem, [...g.members].sort((a, b) => (o.files.get(a)?.path ?? a).localeCompare(o.files.get(b)?.path ?? b)), 12, (p, i) => this.fileLink(p, o, i, fmt(o.files.get(i)?.lines) + ' lines'));
+    }
+
+    private locality(body: HTMLElement, o: Observation, raw: unknown) {
+        if (!raw) return;
+        type Target = { entity: string; label: string; kind: string; records: number; file_edges: [string, string][] };
+        type Profile = { hop: number; files: number; source_lines: number; unavailable_source_files: number };
+        const l = raw as {
+            interior: string[]; incoming_boundary: string[]; outgoing_boundary: string[];
+            boundary_files: number; permeability: number | null; incoming_permeability: number | null; outgoing_permeability: number | null;
+            interface: Record<'incoming' | 'outgoing', { targets: Target[]; unknown_target_records: number }>;
+            expansion: Record<'incoming' | 'outgoing' | 'combined', Profile[]>;
+        };
+        const s = this.section(body, 'Architectural locality', 'Observed static workspace relationships in this dependency view. Absence is not proof of independence.');
+        this.kv(s, [['Interior files', fmt(l.interior.length)], ['Boundary files', fmt(l.boundary_files)],
+            ['Boundary participation', pct(l.permeability)], ['Incoming participation', pct(l.incoming_permeability)],
+            ['Outgoing participation', pct(l.outgoing_permeability)]]);
+        for (const [label, ids] of [['Incoming boundary', l.incoming_boundary], ['Outgoing boundary', l.outgoing_boundary], ['Interior', l.interior]] as const) {
+            const box = details(s, label + ' (' + ids.length + ')');
+            this.paged(box, ids, 8, (p, i) => this.fileLink(p, o, i));
+        }
+        for (const d of ['incoming', 'outgoing'] as const) {
+            const v = l.interface[d], box = details(s, (d === 'incoming' ? 'Externally consumed entities' : 'External dependency entities') + ' (' + v.targets.length + ')');
+            el(box, 'p', 'gd-note', 'Context-specific observed targets, not declared public API. Records without target entity: ' + fmt(v.unknown_target_records));
+            this.paged(box, v.targets, 8, (p, t) => {
+                const item = details(p, t.label + ' · ' + fmt(t.records) + ' records');
+                this.paged(item, t.file_edges, 8, (parent, pair) => {
+                    button(parent, { label: 'Inspect exact pair evidence', text: M.fileName(o.files.get(pair[0])) + ' → ' + M.fileName(o.files.get(pair[1])),
+                        action: () => this.host.selectTarget({ kind: 'pair', side: o.side, source: pair[0], target: pair[1] }) });
+                });
+            });
+        }
+        const reach = this.section(s, 'Context expansion', 'Cumulative reachable source, not required reading or a prediction of change impact.');
+        for (const d of ['incoming', 'outgoing', 'combined'] as const) {
+            const box = details(reach, d);
+            this.kv(box, l.expansion[d].map(p => [String(p.hop) + ' hops',
+                fmt(p.files) + ' files · ' + fmt(p.source_lines) + ' lines' + (p.unavailable_source_files ? ' · ' + p.unavailable_source_files + ' unavailable' : '')]));
+        }
     }
 
     // ── Seams and islands ──────────────────────────────────────────────────
@@ -322,6 +360,7 @@ export class Dashboard {
         const grid = el(shape, 'div', 'gd-meters');
         C.meter(grid, 'Cohesion', m.cohesion as number | null, pct(m.cohesion as number | null), 'Share of possible directed dependencies inside the island that are observed.');
         C.meter(grid, 'Conductance', m.conductance as number | null, fmt(m.conductance as number | null, 2), 'Boundary connections relative to the smaller connection volume. Lower is more self-contained.');
+        this.locality(body, o, m.locality);
         const comms = this.section(body, 'Related communities');
         const chips = el(comms, 'div', 'gd-chips');
         for (const c of r.communities as string[]) { const g = o.facts.levels[o.facts.level]?.find(x => x.id === c); const b = el(chips, 'button', 'gd-chip'); b.type = 'button'; const d = el(b, 'span', 'gd-dot'); d.style.setProperty('--gd-dot', this.host.communityColour(o.side, c)); el(b, 'span', undefined, g?.label ?? c.slice(0, 12)); if (g) b.addEventListener('click', () => this.host.selectTarget({ kind: 'community', side: o.side, id: c, level: o.facts.level })); }
@@ -536,7 +575,7 @@ export class Dashboard {
             const m = c[key] as { before: Record<string, number | null>; after: Record<string, number | null> } | undefined;
             if (!m) { el(panel, 'p', 'gd-empty', 'Not measured.'); return; }
             const row = (k: string, label: string, format?: (n: number | null) => string, definition?: string) => (k in m.before || k in m.after) ? [{ label, before: m.before[k] ?? null, after: m.after[k] ?? null, format, definition }] : [];
-            C.paired(panel, [...row('files', 'Files'), ...row('source_lines', 'Lines of code'), ...row('internal_directed', 'Internal dependencies'), ...row('incoming_directed', 'Incoming dependencies'), ...row('outgoing_directed', 'Outgoing dependencies'), ...row('distinct_external_files', 'Connected outside files'), ...row('reciprocal_pairs', 'Reciprocal file pairs'), ...row('cohesion', 'Cohesion', pct, 'Share of possible internal directed dependencies observed'), ...row('conductance', 'Conductance', n => fmt(n, 3), 'Boundary connections relative to the smaller connection volume'), ...row('boundary_concentration', 'Boundary concentration', pct)]);
+            C.paired(panel, [...row('files', 'Files'), ...row('source_lines', 'Lines of code'), ...row('internal_directed', 'Internal dependencies'), ...row('incoming_directed', 'Incoming dependencies'), ...row('outgoing_directed', 'Outgoing dependencies'), ...row('distinct_external_files', 'Connected outside files'), ...row('reciprocal_pairs', 'Reciprocal file pairs'), ...row('cohesion', 'Cohesion', pct, 'Share of possible internal directed dependencies observed'), ...row('conductance', 'Conductance', n => fmt(n, 3), 'Boundary connections relative to the smaller connection volume'), ...row('boundary_concentration', 'Boundary concentration', pct), ...row('boundary_files', 'Boundary files'), ...row('permeability', 'Boundary participation', pct), ...row('incoming_permeability', 'Incoming participation', pct), ...row('outgoing_permeability', 'Outgoing participation', pct), ...row('consumed_entities', 'Observed consumed entities'), ...row('dependency_entities', 'External dependency entities'), ...row('combined_2hop_lines', 'Two-hop reachable source lines'), ...row('combined_2hop_unavailable', 'Two-hop unavailable files')]);
         };
         for (const [k, label] of groups) { const t = el(tabs, 'button', 'gd-tab', label); t.type = 'button'; t.dataset.key = k; t.addEventListener('click', () => show(k)); }
         show(groups[0][0]);

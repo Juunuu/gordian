@@ -52,6 +52,11 @@ def resolve(ev, *, files=(), symbol=None, community=None, seam=None, island=None
         if kind=='island': origins=row['origins']
         m=(row['discovery'] or row['measurement']) if kind=='island' else row
         architectural={k:m[k] for k in ('source_lines','internal_directed','incoming_directed','outgoing_directed','directed_count','distinct_external_files','cohesion','conductance','boundary_concentration','directional_imbalance') if k in m}
+    if architectural is not None and 'locality' in m:
+        from measure import locality_scalars
+        local = locality_scalars(m)
+        # Compact enough for the default byte-bounded briefing.
+        architectural.update({k:local[k] for k in ('boundary_files','consumed_entities','combined_2hop_lines','combined_2hop_unavailable')})
     require(bool(members),'Empty selection')
     return dict(kind=kind,members=members,entity=entity,sides=sides,label=label,id=ident,
                 partition=partition,level=level,architectural=architectural,side_labels=side_labels,origins=origins,tag=tag)
