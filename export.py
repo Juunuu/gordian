@@ -137,7 +137,7 @@ class Package:
             tables['scopes']=self.table(f'{prefix}/records/scopes',sorted(rows))
         overview=self.json(prefix+'/overview.json',dict(schema=SCHEMA,snapshot_fingerprint=fp,projection=graph['parameters'],
                     analysis_id=aid,audit_id=digest(audit) if audit else None,level=level,files=files,pairs=pairs,levels=levels,scopes=scopes,
-                    analysis_config={k:analysis[k] for k in ('algorithm','dependency_version','weighting','resolution','seed')},
+                    analysis_config={k:analysis[k] for k in ('algorithm','dependency_version','weighting','hierarchy','naming','resolution','seed')},
                     audit_config=audit['parameters'] if audit else None,producers=snapshot['producers'],contexts=sorted(snapshot['contexts'],key=lambda r:r['id']),
                     coverage={k:snapshot[k] for k in ('status','coverage','diagnostics','limitations','omitted_units')},
                     boundary_resolution=snapshot.get('boundary_resolution',{}),capture_selection=snapshot['selection'],revision=(snapshot.get('provenance') or {}).get('revision')))

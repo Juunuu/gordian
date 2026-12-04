@@ -213,6 +213,7 @@ export class Dashboard {
         const grid = el(measures, 'div', 'gd-meters');
         C.meter(grid, 'Cohesion', m.cohesion ?? null, pct(m.cohesion), 'Share of all possible directed file-to-file dependencies inside the community that are observed.');
         C.meter(grid, 'Conductance', m.conductance ?? null, fmt(m.conductance, 2), 'Boundary connections ÷ the smaller of this community’s and the rest of the workspace’s connection volume. Lower means more self-contained.');
+        if ('affinity_retention' in m) C.meter(grid, 'Affinity retention', m.affinity_retention, pct(m.affinity_retention), 'Share of incident weighted architectural affinity inside this inferred community. A discovery heuristic, not a dependency measurement.');
         C.meter(grid, 'Boundary concentration', m.boundary_concentration ?? null, pct(m.boundary_concentration), 'Share of boundary dependencies passing through the single busiest member file.');
         const near = this.section(body, 'Connected communities', 'Directed dependencies between this community and its neighbours at this level.');
         C.ranked(near, s.neighbours.map(n => ({ label: n.label, value: n.inPairs + n.outPairs, dot: this.host.communityColour(side, n.id), split: [n.inPairs, n.outPairs] as [number, number], action: n.id ? () => this.host.selectTarget({ kind: 'community', side, id: n.id!, level }) : undefined })), { legend: ['Incoming', 'Outgoing'], empty: 'No dependencies cross this community’s boundary.' });

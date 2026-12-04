@@ -359,7 +359,8 @@ def compare(before,after,*,lens=None,contexts=None,kinds=None,files=(),community
             result['analysis_ids'][1]=digest(after_analysis)
         else:result['rediscovery_limitation']='Rediscovery withheld: baseline contexts were excluded or capture is degraded'
     if before_analysis and after_analysis:
-        keys=('algorithm','dependency_version','resolution','seed','weighting')
+        from analysis import CONFIG_KEYS
+        keys=CONFIG_KEYS
         pa,pb=before_analysis['projection'],after_analysis['projection']
         ca=set(a.contexts if pa['contexts'] is None else pa['contexts']); cb=set(b.contexts if pb['contexts'] is None else pb['contexts'])
         compatible=semantic and not compat['degraded_capture'] and ca<=selected.keys() and {selected[i] for i in ca}==cb and all(before_analysis[k]==after_analysis[k] for k in keys) and all(pa[k]==pb[k] for k in ('lens','kinds'))

@@ -200,7 +200,7 @@ def write_vault(directory,snapshot,graph,paths,analysis=None,level=None,audit=No
             lines.extend('  - '+link(notes[i],files[i]['path']) for i in sorted(ids,key=lambda i:files[i]['path']))
     if partition is not None:
         lines+=['','## Communities','',f'Partition level {level} (zero-based), resolution {analysis["resolution"]}, seed {analysis["seed"]}.',
-                f'Algorithm: {analysis["algorithm"]} {analysis["dependency_version"]}; binary undirected weighting.',
+                f'Algorithm: {analysis["algorithm"]} {analysis["dependency_version"]}; affinity {analysis["weighting"]}; hierarchy {analysis["hierarchy"]}.',
                 f'Snapshot fingerprint: `{analysis["snapshot_fingerprint"]}`',
                 '[[communities/Index|Community index]]', 'Architectural graph filter: `path:communities/ -path:communities/Index.md`.']
     if audit is not None:
@@ -248,6 +248,7 @@ def write_communities(directory,partition,files,notes,lens,level,modules):
                f'- Distinct external files: {c["distinct_external_files"]}',
                f'- Binary undirected internal / cut edges: {c["undirected_internal"]} / {c["undirected_cut"]}',
                f'- Cohesion (directed density): {metric(c["cohesion"])}',f'- Conductance (binary cut / smaller volume): {metric(c["conductance"])}',
+               f'- Affinity retention (inferred, not observed coupling): {metric(c["affinity_retention"])}',
                f'- Relationship composition (evidence records): {md(c["relationship_composition"])}',
                f'- Coverage (selected reference observations): {md(c["coverage"])}',
                f'- Active contexts: {len(c["active_contexts"])}; outgoing origin contexts: {len(c["origin_contexts"])}; incoming origin contexts: {len(c["incoming_origin_contexts"])}',

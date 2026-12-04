@@ -60,6 +60,12 @@ class Audit(unittest.TestCase):
         self.assertEqual(display(ids,files,modules)['label'],'alpha + beta')
         self.assertEqual(display(['1'],files,modules)['label'],'alpha · mod / 1')
         self.assertEqual(display(ids,files,{})['label_basis'],'source hierarchy')
+        flat={'a':{'path':'workspace/snapshot.py'},'b':{'path':'workspace/evidence.py'},'c':{'path':'workspace/layout.py'},'d':{'path':'workspace/navigation.py'}}
+        from naming import community_names, vocabulary
+        mods={i:{('workspace',r['path'].split('/')[-1].split('.')[0])} for i,r in flat.items()}
+        names=community_names([['a','b'],['c','d']],flat,mods,vocabulary(flat,mods))
+        self.assertEqual(len({n['label'] for n in names}),2)
+        self.assertTrue(all('Mixed modules' not in n['label'] and 'workspace' not in n['label'] for n in names))
         rows=[dict(id='c-'+digest([i]),label='Index' if i==0 else 'Alpha!') for i in range(4)]
         assign_tags(rows); self.assertEqual(len({r['tag'] for r in rows}),4); self.assertNotIn('index',{r['tag'] for r in rows})
         rev=copy.deepcopy(rows[::-1]); assign_tags(rev); self.assertEqual(rows,rev[::-1])

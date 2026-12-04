@@ -148,9 +148,8 @@ class Analysis(unittest.TestCase):
         self.assertEqual((rev['directed_count'],rev['evidence_count'],rev['kinds']),(3,3,['import','method','type']))
         self.assertEqual(set(map(tuple,fwd['file_edges'])),{(i['a'],i['b']),(i['c'],i['d']),(i['a'],i['g'])})
 
-    def test_binary_reciprocal_weight_and_disconnected(self):
-        # Two disconnected complete triangles plus an isolate. Duplicating/reversing
-        # evidence must not change the binary undirected clustering.
+    def test_connected_components_and_determinism(self):
+        # Two disconnected triangles plus an isolate cannot be merged.
         nodes={i:{'status':'isolated' if i=='z' else 'active'} for i in 'abcdefz'}
         pairs=[('a','b'),('a','c'),('b','c'),('d','e'),('d','f'),('e','f')]
         graph={'nodes':nodes,'edges':[dict(source=a,target=b,evidence=['x']) for a,b in pairs]}
@@ -183,22 +182,72 @@ class Analysis(unittest.TestCase):
         with self.assertRaises(MapError):validate_analysis(self.s,self.paths,tampered)
         tampered=copy.deepcopy(a);tampered['dependency_version']='0.0.0'
         with self.assertRaises(MapError):validate_analysis(self.s,self.paths,tampered)
+        for field in ('weighting','hierarchy','naming'):
+            tampered=copy.deepcopy(a);tampered[field]='old'
+            with self.assertRaises(MapError):validate_analysis(self.s,self.paths,tampered)
         for bad in (0,-1,float('nan'),float('inf')):
             with self.assertRaises(MapError):analyse(self.s,g,self.paths,resolution=bad)
 
     def test_multilevel_and_resolution(self):
-        # Ring of 20 cliques: the pinned implementation should retain a finer
-        # partition and then merge neighbouring cliques at the default resolution.
-        nodes={str(i):{'status':'active'} for i in range(60)}
-        pairs=[]
-        for i in range(20):
-            a=3*i; pairs.extend([(a,a+1),(a+1,a+2),(a,a+2),(a+2,(a+3)%60)])
-        graph={'nodes':nodes,'edges':[dict(source=str(a),target=str(b)) for a,b in pairs]}
-        levels=partition_levels(graph);self.assertGreater(len(levels),1)
+        # Four dense subsystems in two systems, with a weak external bridge.
+        nodes={str(i):{'status':'active'} for i in range(32)}
+        w={}
+        for k in range(4):
+            members=range(k*8,(k+1)*8)
+            for a in members:
+                for b in members:
+                    if a!=b: w[str(a),str(b)]=1.0
+        for a,b in [(0,8),(16,24)]:
+            for i in range(8):
+                for j in range(8):
+                    w[str(a+i),str(b+j)]=w[str(b+j),str(a+i)]=.35
+        w['0','16']=.001
+        graph={'nodes':nodes,'edges':[dict(source=a,target=b) for a,b in w]}
+        levels=partition_levels(graph,weighted=w)
+        self.assertGreaterEqual(len(levels),2)
+        self.assertEqual({frozenset(g) for g in levels[-1]},
+                         {frozenset(map(str,range(16))),frozenset(map(str,range(16,32)))})
+        self.assertEqual({frozenset(g) for g in levels[0]},
+                         {frozenset(map(str,range(k*8,(k+1)*8))) for k in range(4)})
         for previous,current in zip(levels,levels[1:]):
-            self.assertLessEqual(len(current),len(previous))
             self.assertTrue(all(any(set(g)<=set(h) for h in current) for g in previous))
-        self.assertGreaterEqual(len(partition_levels(graph,resolution=3.0)[-1]),len(levels[-1]))
+        self.assertEqual(levels,partition_levels(graph,weighted=dict(reversed(list(w.items())))))
+
+    def test_affinity_context_deduplication_and_seams(self):
+        from affinity import weights, index_weights, separation
+        nodes={i:{'status':'active'} for i in 'abcd'}
+        graph={'nodes':nodes,'edges':[dict(source='a',target='b',evidence=['1']),
+                                     dict(source='c',target='b',evidence=['2']),
+                                     dict(source='a',target='d',evidence=['3'])]}
+        relations={i:dict(target='x',facets=['behaviour'],resolution='resolved') for i in ['1','2','3','4']}
+        entities={'x':dict(name='work',kind='function',source={'file':'b','bytes':[0,1]})}
+        w=weights(graph,relations,entities)
+        graph['edges'][0]['evidence'].append('4')
+        self.assertEqual(weights(graph,relations,entities),w)
+        self.assertLess(w['a','b'],w['a','d'])
+        relations['3']['resolution']='contract'
+        self.assertLess(weights(graph,relations,entities)['a','d'],w['a','d'])
+        stats=separation(index_weights(w),['a','b'])
+        self.assertAlmostEqual(stats['affinity_internal'],w['a','b'])
+        self.assertAlmostEqual(stats['affinity_cut'],w['a','d']+w['c','b'])
+        self.assertGreater(stats['affinity_retention'],0)
+        self.assertLess(stats['affinity_retention'],1)
+
+    def test_shared_provider_does_not_erase_subsystems(self):
+        from affinity import weights
+        left, right = list('abcd'), list('efgh')
+        nodes={i:{'status':'active'} for i in left+right+['hub']}
+        pairs=[(a,b) for group in (left,right) for a in group for b in group if a!=b]
+        pairs.extend((a,'hub') for a in left+right)
+        graph={'nodes':nodes,'edges':[dict(source=a,target=b,evidence=[str(k)]) for k,(a,b) in enumerate(pairs)]}
+        relations={str(k):dict(facets=['api' if b=='hub' else 'behaviour'],resolution='resolved') for k,(a,b) in enumerate(pairs)}
+        w=weights(graph,relations)
+        top=partition_levels(graph,weighted=w)[-1]
+        owner={i:k for k,g in enumerate(top) for i in g}
+        self.assertEqual(len({owner[i] for i in left}),1)
+        self.assertEqual(len({owner[i] for i in right}),1)
+        self.assertNotEqual(owner[left[0]],owner[right[0]])
+        self.assertEqual(set(w),set(pairs))
 
     def test_origin_and_source_validation(self):
         s=copy.deepcopy(self.s)

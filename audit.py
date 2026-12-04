@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from common import require
 from snapshot import digest, fingerprint
 from graph import project, selected_contexts
-from analysis import VERSION, validate_analysis
+from analysis import VERSION, CONFIG_KEYS, validate_analysis
 from evidence import Evidence
 from measure import prepare, scope, edge_summary, source_size
 from naming import display, module_paths, assign_tags, island_display
@@ -209,7 +209,7 @@ def discover(snapshot, paths, analysis, graph, *, level=None, method='community'
     for s in ss:
         for i in s['members']: participation[i].append(s['id'])
     return dict(schema=3,snapshot_fingerprint=fingerprint(snapshot),analysis_id=identity,level=level,
-        analysis_config={k:analysis[k] for k in ('resolution','seed','projection','algorithm','dependency_version')},
+        analysis_config={k:analysis[k] for k in (*CONFIG_KEYS,'projection')},
         discovery_projection=graph['parameters'],measurement_projection=measured['parameters'],
         compilation_contexts=selected_contexts(snapshot,graph),
         parameters=dict(method=method,seed=seed,budget=budget,measurement_lens=measurement_lens,order=order,min_lines=min_lines),

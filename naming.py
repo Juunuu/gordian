@@ -1,6 +1,8 @@
 """Deterministic display names, independent of membership identity."""
 from collections import Counter, defaultdict
 import re
+from math import log1p
+from affinity import GENERIC_ROOTS
 from graph import selected_contexts
 from snapshot import site_file
 from evidence import Evidence
@@ -24,7 +26,7 @@ def physical(path):
     return tuple(parts)
 
 
-def display(members, files, modules):
+def display(members, files, modules, words=None):
     members=sorted(members)
     semantic={i:modules.get(i,()) for i in members}
     # One vote per file per prefix, even with multiple compilation contexts.
@@ -53,7 +55,91 @@ def display(members, files, modules):
     else:
         label=' + '.join(roots) if roots else 'Mixed modules'
         if len(roots)==1: label+=' · Mixed modules'
+    if 'Mixed modules' in label or (len(members) > 1 and label.split(' · ')[0] in GENERIC_ROOTS):
+        label = distinctive(members, files, words or vocabulary(files, modules))
+        return dict(label=label, label_basis='source vocabulary' if fallback else 'semantic and source vocabulary')
     return dict(label=label or 'Unnamed scope', label_basis='source hierarchy' if fallback else 'semantic modules')
+
+
+# Generic structural words do not distinguish architectural responsibilities.
+STOP = {'workspace','root','src','lib','mod','index','main','init','impl','implementation',
+        'test','tests','fixture','fixtures','type','types','get','set','new','self','common',
+        'public','private','internal','function','class','module','const','value','data'}
+
+
+def tokens(value):
+    value = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', value)
+    value = re.sub(r'([A-Z])([A-Z][a-z])', r'\1 \2', value)
+    return {s for s in re.findall(r'[a-z][a-z0-9]+', value.lower()) if s not in STOP}
+
+
+def vocabulary(files, modules, ev=None, graph=None):
+    """One bounded vote per token per file, stronger for module/file names.
+    Entity vocabulary is selected by the same observation contexts.
+    """
+    ids = sorted(graph['nodes'] if graph is not None else files)
+    chosen = set(selected_contexts(ev.snapshot, graph)) if ev is not None and graph is not None else set()
+    documents = {}
+    for i in ids:
+        path = physical(files[i]['path'])
+        stem = path[-1].rsplit('.',1)[0] if path else ''
+        named = tokens(stem)
+        for p in modules.get(i, ()):
+            for part in p:
+                if part not in GENERIC_ROOTS:
+                    named.update(tokens(part))
+        terms = {t: 3 for t in named}
+        if ev is not None:
+            for entity in ev.entities_by_file.get(i, ()):
+                if entity.get('context') in chosen:
+                    for t in tokens(entity.get('name') or ''):
+                        terms.setdefault(t, 1)
+        documents[i] = terms
+    df = Counter(t for terms in documents.values() for t in terms)
+    return documents, df
+
+
+def distinctive(members, files, words):
+    docs, df = words
+    members = sorted(members)
+    counts, support = Counter(), Counter()
+    for i in members:
+        for t, w in docs.get(i, {}).items():
+            counts[t] += w
+            support[t] += 1
+    def score(t):
+        # Prefer broad local support and source/module vocabulary; discount
+        # ubiquitous words and terms predominantly outside this community.
+        return counts[t] * log1p(len(docs) / df[t]) * (support[t] / df[t]) ** .5
+    ranked = sorted(counts, key=lambda t: (-score(t), -support[t], t))
+    picked = []
+    covered = set()
+    for t in ranked:
+        hits = {i for i in members if t in docs.get(i, {})}
+        if picked and not hits - covered:
+            continue
+        picked.append(t)
+        covered.update(hits)
+        if len(picked) == 3 or (len(picked) >= 2 and len(covered) * 4 >= len(members) * 3):
+            break
+    if picked:
+        return ' + '.join(picked)
+    stems = sorted({files[i]['path'].rsplit('/',1)[-1] for i in members})
+    return ' + '.join(stems[:3])
+
+
+def community_names(partition, files, modules, words):
+    rows = []
+    for members in partition:
+        row = display(members, files, modules, words)
+        rows.append(row)
+    counts = Counter(r['label'] for r in rows)
+    for members, row in zip(partition, rows):
+        if counts[row['label']] > 1:
+            anchor = min(files[i]['path'].removeprefix('workspace/') for i in members)
+            row['label'] += ' · ' + anchor
+            row['label_basis'] += ' + representative membership path'
+    return rows
 
 
 def assign_tags(rows):

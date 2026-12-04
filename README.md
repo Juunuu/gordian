@@ -215,7 +215,7 @@ flowchart TD
 
 The Rust frontend captures Cargo compilation units and resolves relationships through pinned rust-analyzer. The ECMAScript frontend uses the TypeScript Compiler API for configured and inferred JavaScript/TypeScript projects. The Python frontend combines AST operation discovery with Jedi declaration resolution. Each produces the same versioned [observation contract](CONTRACT.md) any other producer can supply. The core consumes only the bundle and derives graphs, communities, measurements and presentations from that evidence. Schema 3 replaces earlier snapshots; recapture maps and regenerate Observatory exports.
 
-Community detection uses a reproducible Louvain configuration over a temporary undirected projection. The authoritative file dependency graph retains direction and the originating evidence.
+Community discovery uses a deterministic, weighted directed affinity model and recursive connected Louvain cuts. Semantic facets, bounded target diversity, degree normalisation, declared ownership and support roles influence affinity without altering observed dependencies. The authoritative graph retains direction and originating evidence. Community labels are derived from observed module and source vocabulary. Regenerate pre-P12 analysis, audit and vault artifacts from existing snapshots.
 
 The snapshot is the semantic authority. Analysis, auditing, context retrieval, comparison and export do not require the original workspace or semantic engine.
 
