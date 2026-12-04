@@ -9,7 +9,7 @@ import unittest
 from test_analysis import fixture, CLI
 from snapshot import write_json, fingerprint
 from graph import project
-from analysis import analyse
+from analysis import analyse, measurements
 from audit import discover
 from export import Package, PAGE
 
@@ -67,6 +67,29 @@ class ObservatoryExport(unittest.TestCase):
             self.assertTrue((dirs[0]/f['note']).is_file());self.assertEqual((root/f['source']).read_bytes(),self.paths[f['id']].read_bytes())
         self.assertEqual({str(p.relative_to(root)):p.read_bytes() for p in root.rglob('*') if p.is_file()}, {str(p.relative_to(dirs[1]/'gordian')):p.read_bytes() for p in (dirs[1]/'gordian').rglob('*') if p.is_file()})
         plain=self.root/'plain';self.cli('export',self.bundle,'--output',plain);self.assertFalse((plain/'gordian').exists())
+    def test_quotient_cycle_preserves_overview_pairs(self):
+        g=project(self.s)
+        a=analyse(self.s,g,self.paths)
+        # Force a deterministic fine partition with reciprocal cross-community
+        # edges. The usual fixture's discovered partition hides this case.
+        parts=[[i] for i,node in sorted(g['nodes'].items()) if node['status']!='inactive']
+        a['levels']=measurements(self.s,g,self.paths,[parts])
+        u=discover(self.s,self.paths,a,g,method='seams')
+        self.assertTrue(u['topology']['quotient_cycle_components'])
+        pkg=Package(self.root/'quotient')
+        d=pkg.observation('after',(self.s,self.paths),g,a,0,u,{})
+        o=read(pkg.root/d['overview'])
+        expected=[dict(source=e['source'],target=e['target'],kinds=e['kinds'],
+                       contexts=e['contexts'],count=len(e['evidence'])) for e in g['edges']]
+        self.assertEqual(o['pairs'],expected)
+        cycles=table(pkg.root,d,'cycles')
+        quotient=[r for r in cycles.values() if r['kind']=='quotient-scc']
+        self.assertEqual(len(quotient),len(u['topology']['quotient_cycle_components']))
+        for row in quotient:
+            members=set(row['communities'])
+            self.assertEqual(row['file_edges'],sorted(p for q in a['levels'][0]['quotient']
+                if q['source'] in members and q['target'] in members for p in q['file_edges']))
+
     def test_historical_fixed_and_qualified(self):
         import copy
         candidate=self.root/'candidate';candidate.mkdir();(candidate/'sources').mkdir();b=copy.deepcopy(self.s)
