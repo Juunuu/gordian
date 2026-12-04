@@ -278,13 +278,31 @@ test('sidebar file selection opens its actual ancestor path', async () => {
     const { s, o } = await open('current');
     const view = new ObservatoryView({});
     view.obs = { after: o }; view.state = state(o.facts);
-    const target = o.facts.levels[o.facts.level].find(g => g.members.length > 1).members[0];
+    const group = o.facts.levels[o.facts.level].find(g => g.members.length > 1);
+    const target = group.members[0];
     view.save = () => {}; view.dashboard = { open() {} }; view.applyHighlight = () => {};
-    let atlas = buildCut(o.facts, view.state);
-    view.render = () => { atlas = buildCut(o.facts, view.state); };
+    view.card = {}; view.chrome = () => {};
+    // Exercise the real view render path. Stub only the WebGL/camera and DOM
+    // boundaries; replacing render with buildCut(raw state) bypasses the
+    // transient selection disclosure that production derives from the target.
+    let atlas;
+    view.scene = {
+        setAtlas(value) { atlas = value; },
+        resize() {},
+        navigation: { state() { return { spatial: false, target: [0,0,0], distance: 900, direction: [0,0,1] }; } },
+        neighbourhoodBounds() { return null; }
+    };
+    view.render();
+    const original = atlas;
     assert.ok(!atlas.nodes.some(n => n.kind === 'file' && n.id === target));
     view.selectTarget({ kind: 'file', side: 'after', id: target });
-    assert.ok(atlas.nodes.some(n => n.kind === 'file' && n.id === target));
+    const leaves = new Set(atlas.nodes.filter(n => n.kind === 'file').map(n => n.id));
+    const expected = new Set([target, ...(o.incoming.get(target) ?? []).map(p => p.source), ...(o.outgoing.get(target) ?? []).map(p => p.target)]);
+    for (const id of expected) assert.ok(leaves.has(id), 'Selected file and its direct neighbours must be visible');
+    assert.equal(view.state.manual.size, 0);
+    conserved(atlas, o.facts.pairs.length);
+    view.selectTarget({ kind: 'community', side: 'after', id: group.id, level: o.facts.level });
+    assert.deepEqual(atlas, original, 'Leaving file selection restores the original cut');
     s.close();
 });
 
