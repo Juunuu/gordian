@@ -237,6 +237,7 @@ export class Dashboard {
             const boundary = Object.entries((r.boundary_participation as Record<string, number>) ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
             if (boundary.length) { const b = this.section(rec, 'Boundary files', 'Members with the most dependencies crossing the boundary.'); C.ranked(b, boundary.map(([f, v]) => ({ label: M.fileName(o.files.get(f), f.slice(0, 10)), hint: o.files.get(f)?.path, value: v, dot: colour, action: () => this.host.selectTarget({ kind: 'file', side, id: f }) })), { unit: 'deps', limit: 8 }); }
             this.locality(rec, o, r.locality);
+            this.cycles(rec, o, level, r.cycle_refs as string[] | undefined);
             const cov = r.coverage as Record<string, number> | undefined;
             if (cov && Object.keys(cov).length) {
                 const c = this.section(rec, 'Coverage', 'References examined while extracting this community’s relationships.');
@@ -252,6 +253,28 @@ export class Dashboard {
         }
         const mem = this.section(body, 'Member files');
         this.paged(mem, [...g.members].sort((a, b) => (o.files.get(a)?.path ?? a).localeCompare(o.files.get(b)?.path ?? b)), 12, (p, i) => this.fileLink(p, o, i, fmt(o.files.get(i)?.lines) + ' lines'));
+    }
+
+    private cycles(body: HTMLElement, o: Observation, level: number, refs?: string[]) {
+        if (refs === undefined) return;
+        const s = this.section(body, 'Architectural knots', 'Audit topology in this discovery projection. Quotient cycles are not evidence of file cycles.');
+        if (!refs.length) { el(s, 'p', 'gd-note', 'No observed cyclic component involves this community.'); return; }
+        this.paged(s, refs, 6, (p, id) => {
+            const item = el(p, 'div');
+            void this.load(item, () => o.record<{kind: string; communities: string[]; members?: string[]; file_edges?: [string,string][]; cross_community?: boolean}>('cycles', id), r => {
+                invariant(r, 'Missing cycle record');
+                const b = details(item, r.kind === 'file-scc' ? (r.cross_community ? 'Cross-community file SCC' : 'Internal file SCC') : 'Quotient SCC');
+                this.paged(b, r.communities, 8, (parent, cid) => {
+                    const g = o.facts.levels[level]?.find(c => c.id === cid);
+                    if (g) button(parent, {label:'Open community',text:g.label,action:()=>this.host.selectTarget({kind:'community',side:o.side,id:cid,level})});
+                });
+                if (r.members) this.paged(b, r.members, 8, (parent, i) => this.fileLink(parent,o,i));
+                if (r.file_edges) this.paged(b,r.file_edges,8,(parent,pair)=> {
+                    button(parent,{label:'Inspect pair evidence',text:M.fileName(o.files.get(pair[0]))+' → '+M.fileName(o.files.get(pair[1])),
+                        action:()=>this.host.selectTarget({kind:'pair',side:o.side,source:pair[0],target:pair[1]})});
+                });
+            });
+        });
     }
 
     private locality(body: HTMLElement, o: Observation, raw: unknown) {
@@ -277,9 +300,22 @@ export class Dashboard {
             el(box, 'p', 'gd-note', 'Context-specific observed targets, not declared public API. Records without target entity: ' + fmt(v.unknown_target_records));
             this.paged(box, v.targets, 8, (p, t) => {
                 const item = details(p, t.label + ' · ' + fmt(t.records) + ' records');
+                button(item, {label:'Inspect entity evidence (all captured contexts)',text:'Inspect entity',action:()=>{
+                    void this.load(item,()=>o.record<EntityRow>('entities',t.entity),e=>{
+                        invariant(e?.id===t.entity,'Missing entity record');
+                        const sf=siteFile(e.source), f=sf?o.files.get(sf):undefined;
+                        if(f) this.push(()=>this.entity(o,e,f));
+                        else el(item,'p','gd-note','Entity has no captured workspace source; inspect its boundary pairs.');
+                    });
+                }});
                 this.paged(item, t.file_edges, 8, (parent, pair) => {
-                    button(parent, { label: 'Inspect exact pair evidence', text: M.fileName(o.files.get(pair[0])) + ' → ' + M.fileName(o.files.get(pair[1])),
-                        action: () => this.host.selectTarget({ kind: 'pair', side: o.side, source: pair[0], target: pair[1] }) });
+                    if (o.pairs.has(pairKey(pair[0],pair[1]))) {
+                        button(parent, { label: 'Inspect selected-view pair evidence', text: M.fileName(o.files.get(pair[0])) + ' → ' + M.fileName(o.files.get(pair[1])),
+                            action: () => this.host.selectTarget({ kind: 'pair', side: o.side, source: pair[0], target: pair[1] }) });
+                    } else {
+                        this.fileLink(parent,o,pair[0],'broader measurement origin');
+                        this.fileLink(parent,o,pair[1],'broader measurement target');
+                    }
                 });
             });
         }
@@ -360,6 +396,7 @@ export class Dashboard {
         const grid = el(shape, 'div', 'gd-meters');
         C.meter(grid, 'Cohesion', m.cohesion as number | null, pct(m.cohesion as number | null), 'Share of possible directed dependencies inside the island that are observed.');
         C.meter(grid, 'Conductance', m.conductance as number | null, fmt(m.conductance as number | null, 2), 'Boundary connections relative to the smaller connection volume. Lower is more self-contained.');
+        if (r.discovery) el(body, 'p', 'gd-note', 'Locality below uses the audit measurement projection, which differs from the displayed discovery graph.');
         this.locality(body, o, m.locality);
         const comms = this.section(body, 'Related communities');
         const chips = el(comms, 'div', 'gd-chips');

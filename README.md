@@ -167,7 +167,8 @@ files are reported separately. The observed interface is not the declared public
 API, and graph reach is not required agent reading or predicted runtime impact.
 These measurements are derived from the selected projection, not discovery weights.
 Use the existing audit topology for actual file SCCs and quotient cycle components
-(which are distinct). Add `--change implementation|interface|contract` to a context
+(which are distinct). An Observatory export with an audit exposes both at the
+selected level. Add `--change implementation|interface|contract` to a context
 query for directional investigation candidates, including exact first-hop entity
 consumers for symbol queries. Contract scenarios expand incoming file reach up
 to three hops. No candidate is a claim that code must change.

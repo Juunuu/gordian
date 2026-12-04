@@ -46,7 +46,7 @@ def seam_measure(index, pairs, left, right, cyclic=None):
     participants={i for p in pairs for i in p}; unordered={tuple(sorted(p)) for p in pairs}; pairset=set(pairs)
     counts=Counter(i for p in pairs for i in p); n=len(pairs)
     side_a=sorted(participants&left); side_b=sorted(participants&right)
-    lines, missing=source_size(index,participants); m=scope(index,participants)
+    lines, missing=source_size(index,participants); m=scope(index,participants,include_locality=False)
     result=dict(members=sorted(participants), side_a=side_a,side_b=side_b,source_lines=lines,unavailable_members=missing,
         a_to_b=edge_summary(index,forward),b_to_a=edge_summary(index,backward),**edge_summary(index,pairs),
         unordered_file_pairs=len(unordered),reciprocal_file_pairs=[list(p) for p in sorted(unordered) if p in pairset and p[::-1] in pairset],

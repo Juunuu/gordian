@@ -53,6 +53,7 @@ def expansion(index, members, direction):
     seen = set(members)
     frontier = set(members)
     rows = []
+    lines = unavailable = 0
     for hop in range(LOCALITY_HOPS + 1):
         if hop:
             following = set()
@@ -64,9 +65,11 @@ def expansion(index, members, direction):
                         following.add(a)
             frontier = following - seen
             seen.update(frontier)
-        lines, missing = source_size(index, seen)
+        new_lines, missing = source_size(index, frontier)
+        lines += new_lines
+        unavailable += len(missing)
         rows.append(dict(hop=hop, files=len(seen), source_lines=lines,
-                         unavailable_source_files=len(missing)))
+                         unavailable_source_files=unavailable))
     return rows
 
 
@@ -128,7 +131,7 @@ def locality_scalars(row):
                 combined_2hop_unavailable=loc['expansion']['combined'][2]['unavailable_source_files'])
 
 
-def scope(index, members):
+def scope(index, members, *, include_locality=True):
     """Directed density and binary conductance; undefined denominators are null."""
     members = set(members); graph = index['graph']
     require(members <= graph['nodes'].keys(), 'Unknown scope member')
@@ -150,7 +153,7 @@ def scope(index, members):
     lines, missing = source_size(index,members); ext_lines, ext_missing = source_size(index,external)
     counts = Counter(a if a in members else b for a,b in groups['incoming']+groups['outgoing'])
     boundary_total = sum(counts.values())
-    return dict(locality=locality(index,members,groups), members=sorted(members), source_lines=lines, unavailable_source_files=len(missing),
+    return (dict(locality=locality(index,members,groups)) if include_locality else {}) | dict(members=sorted(members), source_lines=lines, unavailable_source_files=len(missing),
         unavailable_members=missing, external_source_lines=ext_lines, unavailable_external_files=ext_missing,
         statuses=dict(sorted(Counter(graph['nodes'][i]['status'] for i in members).items())),
         active_contexts=sorted({c for i in members for c in graph['nodes'][i]['active_contexts']}),

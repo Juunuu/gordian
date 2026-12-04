@@ -116,13 +116,27 @@ class Package:
                   [('relationships',ev.relations),('entities',ev.entities),('modules',ev.modules),('files',ev.files),('lookup',pages)]}
         # Analysis is already validated. Keep only the partition and scalar
         # measurements in the initial scene; inspect the exact community row lazily.
+        # Reuse audit topology. A quotient SCC is not a file SCC.
+        cycle_refs = defaultdict(list)
+        if audit:
+            cycles = []
+            for scc in audit['topology']['strong_components']:
+                cycles.append((scc['id'], dict(scc, kind='file-scc')))
+                for i in scc['communities']:
+                    cycle_refs[i].append(scc['id'])
+            for group in audit['topology']['quotient_cycle_components']:
+                key = 'quotient-'+digest(group)
+                cycles.append((key, dict(id=key, kind='quotient-scc', communities=group)))
+                for i in group:
+                    cycle_refs[i].append(key)
+            tables['cycles']=self.table(f'{prefix}/records/cycles',sorted(cycles))
         rows = []
         levels = []
         for n,partition in enumerate(analysis['levels']):
             groups=[]
             for c in partition['communities']:
                 key=f'{n:08d}:{c["id"]}'
-                rows.append((key,c))
+                rows.append((key,dict(c,cycle_refs=sorted(cycle_refs[c['id']])) if audit and n==level else c))
                 groups.append(dict(id=c['id'],label=c['label'],members=c['members'],key=key,
                                    metrics={k:v for k,v in c.items() if type(v) in (int,float) or v is None}))
             levels.append(groups)

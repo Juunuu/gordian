@@ -252,7 +252,7 @@ def write_communities(directory,partition,files,notes,lens,level,modules):
                f'- Relationship composition (evidence records): {md(c["relationship_composition"])}',
                f'- Coverage (selected reference observations): {md(c["coverage"])}',
                f'- Active contexts: {len(c["active_contexts"])}; outgoing origin contexts: {len(c["origin_contexts"])}; incoming origin contexts: {len(c["incoming_origin_contexts"])}',
-               '', '## Members','']
+               '', '## Architectural locality','',*locality_notes(c),'', '## Members','']
         lines += ['- '+link(notes[f],files[f]['path']) for f in sorted(c['members'],key=lambda f:files[f]['path'])]
         for heading,edges,other in [('Outgoing communities',outgoing[i],'target'),('Incoming communities',incoming[i],'source')]:
             lines+=['','## '+heading,'']
@@ -323,7 +323,7 @@ def write_audit(directory,audit,partition,files,notes,contexts):
             f'- Internal / incoming / outgoing directed edges: {m["internal_directed"]} / {m["incoming_directed"]} / {m["outgoing_directed"]}',
             f'- Cohesion: {metric(m["cohesion"])}; conductance: {metric(m["conductance"])}; boundary concentration: {metric(m["boundary_concentration"])}',
             f'- Relationship composition: {md(m["relationship_composition"])}',f'- Coverage: {md(m["coverage"])}',
-            '', '## Discovery origins','']
+            '', '## Architectural locality','',*locality_notes(m),'', '## Discovery origins','']
         for origin in r['origins']:
             ident=origin['origin']; method=origin['method']; label=clink(ident) if method=='community' else link('seams/'+seams_by_id[ident]['tag'],seams_by_id[ident]['label']) if method=='seam' else filelink(ident)
             lines += [f'- {method}: {label}', '  - Mandatory seeds: '+(', '.join(filelink(i) for i in origin['seeds']) or 'whole community/component'),
@@ -338,3 +338,18 @@ def write_audit(directory,audit,partition,files,notes,contexts):
         lines+=['','## Coverage limitations','',*['- '+md(x) for x in audit['limitations']],'- Test context is not evidence of runtime test coverage. Missing edges do not establish independence.']
         (island_root/(r['tag']+'.md')).write_text('\n'.join(lines)+'\n',encoding='utf-8')
     (island_root/'Index.md').write_text('\n'.join(index)+'\n',encoding='utf-8')
+
+def locality_notes(row):
+    from measure import locality_scalars
+    l = locality_scalars(row)
+    lines = ['Observed static workspace relationships, not declared API or required reading.',
+             f'- Boundary files: {l["boundary_files"]}; interior files: {len(row["locality"]["interior"])}',
+             f'- Incoming / outgoing participation: {l["incoming_permeability"]} / {l["outgoing_permeability"]}',
+             f'- Consumed / dependency entities: {l["consumed_entities"]} / {l["dependency_entities"]} (context-specific)',
+             f'- Unknown target records: {l["incoming_unknown_targets"]} incoming / {l["outgoing_unknown_targets"]} outgoing',
+             '', '| Direction | Hops | Files | Available lines | Unavailable files |',
+             '| --- | ---: | ---: | ---: | ---: |']
+    for direction, profile in row['locality']['expansion'].items():
+        for p in profile:
+            lines.append(f'| {direction} | {p["hop"]} | {p["files"]} | {p["source_lines"]} | {p["unavailable_source_files"]} |')
+    return lines
