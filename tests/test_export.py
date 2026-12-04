@@ -47,6 +47,17 @@ class ObservatoryExport(unittest.TestCase):
         dirs=[self.root/'v1',self.root/'v2']
         for seed,v in enumerate(dirs):self.cli('export',self.bundle,'--analysis',ap,'--audit',up,'--output',v,'--observatory',env=os.environ|{'PYTHONHASHSEED':str(seed+2)})
         root=dirs[0]/'gordian';c=checked_catalog(root);d=c['observations']['after'];o=read(root/d['overview']);self.assertEqual(o['snapshot_fingerprint'],fingerprint(self.s));self.assertEqual(o['projection'],g['parameters']);self.assertEqual(o['level'],u['level']);self.assertEqual(len(o['scopes']),len(u['seams'])+len(u['islands']))
+        communities=table(root,d,'communities')
+        cycles=table(root,d,'cycles')
+        expected_sccs={s['id'] for s in u['topology']['strong_components']}
+        self.assertEqual({i for i,r in cycles.items() if r['kind']=='file-scc'},expected_sccs)
+        pairs={(e['source'],e['target']) for e in g['edges']}
+        for row in cycles.values():
+            self.assertTrue({tuple(p) for p in row['file_edges']} <= pairs)
+        for group in o['levels'][u['level']]:
+            row=communities[group['key']]
+            self.assertEqual(row['locality'],next(c['locality'] for c in a['levels'][u['level']]['communities'] if c['id']==group['id']))
+            self.assertEqual(set(row['cycle_refs']),{i for i,r in cycles.items() if group['id'] in r['communities']})
         rows=table(root,d,'relationships');self.assertEqual(rows,{r['id']:r for r in self.s['relationships']})
         self.assertEqual(table(root,d,'entities'),{r['id']:r for r in self.s['entities']})
         idx=table(root,d,'lookup');self.assertEqual(len(o['pairs']),len(g['edges']))

@@ -126,7 +126,11 @@ class Package:
                     cycle_refs[i].append(scc['id'])
             for group in audit['topology']['quotient_cycle_components']:
                 key = 'quotient-'+digest(group)
-                cycles.append((key, dict(id=key, kind='quotient-scc', communities=group)))
+                members = set(group)
+                pairs = sorted(p for q in analysis['levels'][level]['quotient']
+                               if q['source'] in members and q['target'] in members
+                               for p in q['file_edges'])
+                cycles.append((key, dict(id=key, kind='quotient-scc', communities=group, file_edges=pairs)))
                 for i in group:
                     cycle_refs[i].append(key)
             tables['cycles']=self.table(f'{prefix}/records/cycles',sorted(cycles))

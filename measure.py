@@ -117,7 +117,7 @@ def locality(index, members, groups):
 def locality_scalars(row):
     """Small common summary for historical comparison and bounded context."""
     loc = row['locality']
-    return dict(boundary_files=loc['boundary_files'],
+    result = dict(boundary_files=loc['boundary_files'],
                 permeability=loc['permeability'],
                 incoming_permeability=loc['incoming_permeability'],
                 outgoing_permeability=loc['outgoing_permeability'],
@@ -125,10 +125,13 @@ def locality_scalars(row):
                 dependency_entities=len(loc['interface']['outgoing']['targets']),
                 incoming_unknown_targets=loc['interface']['incoming']['unknown_target_records'],
                 outgoing_unknown_targets=loc['interface']['outgoing']['unknown_target_records'],
-                incoming_1hop_lines=loc['expansion']['incoming'][1]['source_lines'],
-                outgoing_1hop_lines=loc['expansion']['outgoing'][1]['source_lines'],
-                combined_2hop_lines=loc['expansion']['combined'][2]['source_lines'],
-                combined_2hop_unavailable=loc['expansion']['combined'][2]['unavailable_source_files'])
+                )
+    for direction, profile in loc['expansion'].items():
+        for point in profile[1:]:
+            prefix=f"{direction}_{point['hop']}hop"
+            result[prefix+'_lines']=point['source_lines']
+            result[prefix+'_unavailable']=point['unavailable_source_files']
+    return result
 
 
 def scope(index, members, *, include_locality=True):
