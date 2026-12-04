@@ -15,7 +15,7 @@ try {
     writeFileSync(join(tmp, 'package.json'), ' {"type":"commonjs"} ');
     const sources = ['src/artifacts.ts', 'src/atlas.ts', 'src/handoff.ts', 'src/layout.ts', 'src/physics.ts', 'src/metrics.ts', 'src/frame.ts', 'src/framing.ts', 'src/semantic-zoom.ts', 'src/labels.ts', 'src/d3-force-3d.d.ts'];
     run('tsc', ['--strict', '--target', 'ES2022', '--module', 'commonjs', '--moduleResolution', 'node', '--lib', 'ES2022,DOM', '--skipLibCheck', '--outDir', tmp, ...sources]);
-    await build({ entryPoints: ['src/observatory.ts'], outfile: join(tmp, 'view.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node22', alias: { obsidian: resolve('tests/host-stub.ts') } });
+    await build({ stdin: { contents: "export { ObservatoryView } from './src/observatory'; export { Scene } from './src/scene';", resolveDir: resolve('.'), loader: 'ts' }, outfile: join(tmp, 'view.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node22', alias: { obsidian: resolve('tests/host-stub.ts') } });
     run(python, ['tests/fixture.py', fixture]);
     run(process.execPath, ['--test', 'tests/model.test.cjs'], { ...process.env, NODE_PATH: resolve('node_modules'), COMPILED: tmp, FIXTURE: fixture, LAYOUT: process.argv.includes('--layout') ? '1' : '0' });
 }

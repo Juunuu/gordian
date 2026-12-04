@@ -32,7 +32,11 @@ const col = new THREE.Color(), col2 = new THREE.Color();
 type Batch = { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; attrs: Record<string, THREE.InstancedBufferAttribute> };
 function batch(base: THREE.BufferGeometry, material: THREE.ShaderMaterial, count: number, layout: Record<string, number>, order: number): Batch {
     const geometry = new THREE.InstancedBufferGeometry();
-    geometry.index = base.index; geometry.setAttribute('position', base.getAttribute('position'));
+    // Three.js disposes GPU buffers by attribute identity. Each independently
+    // resized batch must own its index and position buffers, even for the same
+    // quad template; disposing a nebula must not invalidate the node VAO.
+    geometry.setIndex(base.index?.clone() ?? null);
+    geometry.setAttribute('position', base.getAttribute('position').clone());
     const attrs: Batch['attrs'] = {};
     for (const [name, size] of Object.entries(layout)) { const a = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, count) * size), size); a.setUsage(THREE.DynamicDrawUsage); geometry.setAttribute(name, a); attrs[name] = a; }
     geometry.instanceCount = count;

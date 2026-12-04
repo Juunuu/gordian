@@ -263,6 +263,42 @@ test('reentrant camera invalidation owns exactly one pending frame', () => {
     tick(); assert.equal(frames, 2); assert.equal(pending.size, 0); assert.equal(loop.pending, false);
     loop.request(); loop.cancel(); assert.equal(pending.size, 0);
 });
+test('independently resized rendering batches own their geometry buffers', () => {
+    const { Scene } = require(path.join(process.env.COMPILED, 'view.cjs'));
+    const THREE = require('three');
+    const template = new THREE.BufferGeometry();
+    template.setAttribute('position', new THREE.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
+    template.setIndex([0,1,2,0,2,3]);
+    const meshes = new Set(), materials = [];
+    const host = {
+        world: { add(m) { meshes.add(m); }, remove(m) { meshes.delete(m); } },
+        material() { const m = new THREE.ShaderMaterial(); materials.push(m); return m; }
+    };
+    const allocate = (old, count, order) => Scene.prototype.ensureBatch.call(host, old, template, '', '', count, { iPos: 3 }, order);
+    const nodes = allocate(null, 4, 4);
+    const nebulae = allocate(null, 2, 1);
+    const check = batches => {
+        for (const attr of [g => g.index, g => g.getAttribute('position')]) {
+            const buffers = [template, ...batches.map(b => b.geometry)].map(attr);
+            assert.equal(new Set(buffers).size, buffers.length);
+            assert.equal(new Set(buffers.map(b => b.array.buffer)).size, buffers.length);
+            for (const b of buffers) assert.deepEqual(b.array, buffers[0].array);
+        }
+    };
+    check([nodes, nebulae]);
+    let disposed = false;
+    nebulae.geometry.addEventListener('dispose', () => { disposed = true; });
+    assert.equal(allocate(nebulae, 1, 1), nebulae);
+    const grown = allocate(nebulae, 8, 1);
+    assert.ok(disposed);
+    assert.ok(!meshes.has(nebulae.mesh) && meshes.has(nodes.mesh) && meshes.has(grown.mesh));
+    assert.equal(grown.geometry.instanceCount, 8);
+    assert.equal(grown.mesh.material, nebulae.mesh.material);
+    check([nodes, nebulae, grown]);
+    for (const b of [nodes, grown]) b.geometry.dispose();
+    for (const m of materials) m.dispose();
+    template.dispose();
+});
 test('Obsidian lifecycle open is inherited, not object selection', async () => {
     const { ObservatoryView } = require(path.join(process.env.COMPILED, 'view.cjs'));
     const view = new ObservatoryView({});
