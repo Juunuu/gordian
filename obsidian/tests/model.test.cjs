@@ -321,3 +321,29 @@ test('integration display cut preserves pair identity and counts', async () => {
     assert.throws(()=>validateOverview(f,o.descriptor),/boundary evidence/);
     s.close();
 });
+
+test('selection disclosure reveals direct neighbours without changing manual expansion or pair conservation', async () => {
+    const { s, o } = await open('large-vault'), f = o.facts, st = state(f);
+    const selected = f.files.find(x => (o.incoming.get(x.id)?.length ?? 0) + (o.outgoing.get(x.id)?.length ?? 0) > 2);
+    assert.ok(selected);
+    const ids = new Set([selected.id, ...(o.incoming.get(selected.id) ?? []).map(p => p.source), ...(o.outgoing.get(selected.id) ?? []).map(p => p.target)]);
+    const original = buildCut(f, st);
+    const cut = buildCut(f, { ...st, disclose: ids });
+    const leaves = new Set(cut.nodes.filter(n => n.kind === 'file').map(n => n.id));
+    for (const id of ids) assert.ok(leaves.has(id));
+    assert.equal(st.manual.size, 0);
+    assert.deepEqual(buildCut(f, st), original);
+    conserved(cut, f.pairs.length);
+    s.close();
+});
+test('centred framing fits a sphere in narrow and wide viewports in both projections', () => {
+    const { focusDistance } = require(path.join(process.env.COMPILED, 'framing.js'));
+    const half = Math.tan(20 * Math.PI / 180), r = 100;
+    for (const [w,h] of [[1200,700],[280,700],[700,280],[1,1]]) {
+        const d2 = focusDistance(r,w,h,half,false), d3 = focusDistance(r,w,h,half,true);
+        const slope = half * Math.min(w,h) / h;
+        assert.ok(r / d2 < slope);
+        assert.ok(r / Math.sqrt(d3*d3-r*r) < slope);
+        assert.ok(d3 > r && Number.isFinite(d3));
+    }
+});

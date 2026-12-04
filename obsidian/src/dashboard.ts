@@ -157,7 +157,7 @@ export class Dashboard {
         if (s.community) { const c = el(membership, 'button', 'gd-chip'); c.type = 'button'; const d = el(c, 'span', 'gd-dot'); d.style.setProperty('--gd-dot', this.host.communityColour(side, s.community.id)); el(c, 'span', undefined, s.community.label); c.title = 'Open community'; c.addEventListener('click', () => this.host.selectTarget({ kind: 'community', side, id: s.community!.id, level })); }
         for (const r of Object.keys(f.roles)) el(membership, 'span', 'gd-chip is-plain', M.roleName(r));
         el(membership, 'span', 'gd-chip is-plain', M.statusName(f.status));
-        const n = this.section(body, 'Neighbourhood', 'Arrows point from the dependent file to the file it depends on. Thickness shows relationship records.');
+        const n = this.section(body, 'Neighbourhood', 'Arrows point from the dependent file to the file it depends on. Thickness shows relationship records. The map frames direct dependencies permitted by the current visibility filters.');
         const item = (l: M.Link) => ({ id: l.file, label: M.fileName(o.files.get(l.file)), count: l.pair.count, dot: this.host.fileColour(side, l.file) });
         C.ego(n, { label: M.fileName(f), dot: this.host.fileColour(side, id) }, s.ranked.filter(l => l.direction === 'in').map(item), s.ranked.filter(l => l.direction === 'out').map(item), other => this.host.selectTarget({ kind: 'file', side, id: other }));
         const bal = this.section(body, 'Dependency balance');

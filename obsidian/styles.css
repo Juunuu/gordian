@@ -390,3 +390,19 @@ button.gd-rank-row { cursor: pointer; }
 /* Integration evidence, distinct from historical dashed removals. */
 .gd-swatch.is-integration { background: #2dd4bf; }
 .gd-light .gd-swatch.is-integration { background: #087d73; }
+
+/* A dashboard reserves real graph space. Canvas, labels, picking and camera
+   projection share that rectangle instead of rendering under an overlay. */
+.gd-stage { --gd-dash-width: min(700px, 48%); --gd-graph-right: 0px; --gd-graph-bottom: 0px; }
+.gd-stage:has(> .gd-dashboard:not([hidden])) { --gd-graph-right: calc(var(--gd-dash-width) + 24px); }
+.gd-canvas { inset: 0 auto auto 0; width: calc(100% - var(--gd-graph-right)); height: calc(100% - var(--gd-graph-bottom)); }
+.gd-labels { right: var(--gd-graph-right); bottom: var(--gd-graph-bottom); }
+.gd-dashboard { width: var(--gd-dash-width); }
+.gd-stage:has(> .gd-dashboard:not([hidden])) .gd-toolbar { right: calc(var(--gd-graph-right) + 14px); }
+.gd-stage:has(> .gd-dashboard:not([hidden])) .gd-modebar { top: auto; right: calc(var(--gd-graph-right) + 14px); bottom: calc(var(--gd-graph-bottom) + 14px); }
+.gd-stage:has(> .gd-dashboard:not([hidden])) .gd-pin { left: calc((100% - var(--gd-graph-right)) / 2); max-width: calc(100% - var(--gd-graph-right) - 28px); }
+.gd-stage:has(> .gd-dashboard:not([hidden])) .gd-legend-panel { display: none; }
+@container (max-width: 1000px) {
+    .gd-stage:has(> .gd-dashboard:not([hidden])) { --gd-graph-right: 0px; --gd-graph-bottom: calc(56% + 16px); }
+    .gd-dashboard { top: auto; left: 8px; right: 8px; bottom: 8px; height: 56%; width: auto; }
+}

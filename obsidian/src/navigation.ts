@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Vec } from './atlas';
+import { focusDistance } from './framing';
 export type CameraState = { spatial: boolean; target: Vec; distance: number; direction: Vec };
 const FOV = 40, TILT = THREE.MathUtils.degToRad(52), HALF = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const ease = (p: number) => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
@@ -111,13 +112,10 @@ export class Navigation {
             this.fly({ target: this.controls.target.clone(), q: this.topDown(), distance: this.distance }, 520, () => { this.configure(false); this.apply(); this.changed(); });
         }
     }
-    /** Fits a sphere into the view. `offsetPx` reserves that many CSS pixels on the right (an open dashboard). */
-    focus(centre: Vec, radius: number, animate = true, offsetPx = 0) {
-        const avail = Math.max(.3, (this.width - offsetPx) / this.width);
-        const fit = Math.max(radius, 6) * 1.12 / HALF / Math.min(1, this.aspect * avail);
-        const q = this.current().q, ppu = this.height / (2 * HALF * fit);
-        const target = new THREE.Vector3(...centre).add(new THREE.Vector3(1, 0, 0).applyQuaternion(q).multiplyScalar(offsetPx / 2 / ppu));
-        this.fly({ target, q, distance: fit }, animate ? 700 : 0);
+    /** The canvas is the unobstructed viewport; orbit about the actual object. */
+    focus(centre: Vec, radius: number, animate = true) {
+        const distance = focusDistance(radius, this.width, this.height, HALF, this.spatialMode);
+        this.fly({ target: new THREE.Vector3(...centre), q: this.current().q, distance }, animate ? 700 : 0);
     }
     state(): CameraState { this.capture(); const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.current().q); return { spatial: this.spatialMode, target: this.controls.target.toArray() as Vec, distance: this.distance, direction: dir.toArray() as Vec }; }
     restore(s: CameraState, animate = true) {

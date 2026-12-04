@@ -248,10 +248,20 @@ export class ObservatoryView extends ItemView implements Host {
         if (p.kind === 'seam' && p.side === side && p.pairKeys) return new Set(p.pairKeys);
         return null;
     }
+    /** Use the same canonical directed pairs as the file dashboard. Filters
+     * still govern which neighbours are representable in the display cut. */
+    private selectionFiles(o: Observation): ReadonlySet<string> | undefined {
+        const t = this.target;
+        if (t?.kind !== 'file' || t.side !== o.side || this.mode === 'delta') return;
+        const ids = new Set<string>([t.id]);
+        for (const p of o.incoming.get(t.id) ?? []) if (!this.state.integrationOnly || p.boundaries?.length) ids.add(p.source);
+        for (const p of o.outgoing.get(t.id) ?? []) if (!this.state.integrationOnly || p.boundaries?.length) ids.add(p.target);
+        return ids;
+    }
     private render() {
         const o = this.obs[this.side()], scene = this.scene;
         if (!o || !scene) return;
-        const state = { ...this.state, scope: this.scopeFor(o.side) };
+        const state = { ...this.state, scope: this.scopeFor(o.side), disclose: this.selectionFiles(o) };
         const level = this.level(o.side);
         const visible = new Set(o.facts.files.filter(f => roleVisible(f, state)).map(f => f.id));
         this.zoomCandidates = [];
@@ -362,11 +372,16 @@ export class ObservatoryView extends ItemView implements Host {
     private applyHighlight() { this.scene?.setHighlight(this.keysFor(this.target)); this.sidebar.select(targetKey(this.target)); this.legendUpdate(); this.scene?.invalidate(); }
     /** Select an object: highlight it in the map and open its dashboard. */
     selectTarget(t: Target) {
-        if (!sameTarget(t, this.target)) this.save();
+        const previous = this.target, changed = !sameTarget(t, previous);
+        if (changed) this.save();
+        if (t.kind === 'file' && !this.returnCamera && this.scene) this.returnCamera = this.scene.navigation.state();
         this.target = t;
-        this.reveal(t);
+        const revealed = this.reveal(t);
         this.dashboard.open(t);
-        this.applyHighlight();
+        this.scene?.resize();
+        if (revealed || (changed && (previous?.kind === 'file' || t.kind === 'file'))) this.render();
+        else this.applyHighlight();
+        if (t.kind === 'file') this.focus(t);
     }
     /** Makes a target representable in the current cut without moving the camera. */
     private reveal(t: Target) {
@@ -379,30 +394,36 @@ export class ObservatoryView extends ItemView implements Host {
             if (f && !Object.keys(f.roles).some(r => this.state.roles.has(r))) { Object.keys(f.roles).forEach(r => this.state.roles.add(r)); changed = true; }
             if (f && this.state.languages && !this.state.languages.has(f.language)) { this.state.languages.add(f.language); changed = true; }
             if (f && f.status === 'inactive' && !this.state.includeInactive) { this.state.includeInactive = true; changed = true; }
-            if (o && this.mode !== 'delta') for (let l = 0; l <= this.level(t.side); l++) {
+            if (o && t.kind === 'pair' && this.mode !== 'delta') for (let l = 0; l <= this.level(t.side); l++) {
                 const g = o.owners[l]?.get(id);
                 if (g && g.members.length > 1) { const k = groupKey(l, g.id); if (this.state.manual.get(k) !== true) { this.state.manual.set(k, true); changed = true; } }
             }
         }
-        if (changed) this.render();
+        return changed;
     }
     focus(t: Target) {
         const scene = this.scene;
         if (!scene) return;
         if (!this.returnCamera) this.returnCamera = scene.navigation.state();
+        if (t.kind === 'file') {
+            const b = scene.neighbourhoodBounds(this.keysFor(t).nodes);
+            if (b) scene.focus(b);
+            return;
+        }
         let ids: string[] = [], side: Side = 'after';
-        if (t.kind === 'file') { side = t.side; ids = [t.id]; }
-        else if (t.kind === 'community') { side = t.side; ids = this.obs[t.side]?.facts.levels[t.level]?.find(c => c.id === t.id)?.members ?? []; }
+        if (t.kind === 'community') { side = t.side; ids = this.obs[t.side]?.facts.levels[t.level]?.find(c => c.id === t.id)?.members ?? []; }
         else if (t.kind === 'scope') { side = t.side; ids = this.obs[t.side]?.facts.scopes.find(s => s.key === t.key)?.members ?? []; }
         else if (t.kind === 'pair') { side = t.side; ids = [t.source, t.target]; }
         if (this.mode === 'delta' && side === 'before') { const map = this.comparisons[0].file_correspondence; ids = ids.map(i => map[i] ?? i); side = ids.every(i => this.physics.after?.index.has(i)) ? 'after' : 'before'; }
         const b = ids.length ? scene.fileBounds(side, ids) : scene.bounds(this.keysFor(t).nodes);
-        if (b) scene.focus({ centre: b.centre, radius: Math.max(b.radius, ids.length === 1 ? 28 : 18) }, true, this.dashboard.isOpen ? this.dashboard.root.offsetWidth + 12 : 0);
+        if (b) scene.focus({ centre: b.centre, radius: Math.max(b.radius, 18) });
     }
     dismissed() {
         this.save();
+        const wasFile = this.target?.kind === 'file';
         this.target = null;
-        this.applyHighlight();
+        this.scene?.resize();
+        if (wasFile) this.render(); else this.applyHighlight();
         if (this.returnCamera && this.scene) { this.scene.navigation.restore(this.returnCamera); this.returnCamera = null; }
         this.scene?.canvas.focus({ preventScroll: true });
     }
@@ -411,13 +432,13 @@ export class ObservatoryView extends ItemView implements Host {
         const t = this.pickTarget(p);
         if (!t) return;
         this.selectTarget(t);
-        if (e.altKey) this.focus(t);
+        if (e.altKey && t.kind !== 'file') this.focus(t);
     };
     private doubleClicked = (p: Pick | null) => {
         if (!p || p.kind !== 'node') return;
         const n = p.value;
         if (n.kind === 'community' && n.level !== null) { this.toggleExpand(n.side, n.level, n.id); }
-        else { const t = this.pickTarget(p); if (t) this.focus(t); }
+        // File clicks already frame their neighbourhood; no second flight.
     };
     private pickTarget(p: Pick): Target | null {
         if (p.kind === 'edge') return { kind: 'edge', pairs: p.value.pairs, status: p.value.status };
@@ -545,9 +566,10 @@ export class ObservatoryView extends ItemView implements Host {
         if (!e || !now) return;
         to.push(now);
         this.mode = e.mode; this.state = copyState(e.state); this.pin = e.pin; this.target = e.target; this.returnCamera = e.returnCamera;
+        if (e.target) this.dashboard.open(e.target); else this.dashboard.clear();
+        this.scene?.resize();
         this.render();
         this.scene?.navigation.restore(e.camera);
-        if (e.target) this.dashboard.open(e.target); else this.dashboard.clear();
         this.toolbar.querySelectorAll<HTMLElement>('[data-dim]').forEach(b => toggle(b, (b.dataset.dim === '3d') === e.camera.spatial));
         this.applyHighlight();
     }

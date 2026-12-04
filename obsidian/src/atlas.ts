@@ -57,6 +57,8 @@ export type CutState = {
     integrationOnly?: boolean;
     size: 'uniform' | 'lines';
     allFiles: boolean;
+    /** Transient file selection: reveal ancestor paths without changing manual expansion. */
+    disclose?: ReadonlySet<string>;
 };
 export const groupKey = (level: number, id: string) => `community:${level}:${id}`;
 export const fileKey = (id: string) => 'file:' + id;
@@ -99,7 +101,7 @@ export function buildCut(o: Overview, state: CutState, side: Side = 'after', mem
         if (!members.length) return;
         const key = groupKey(l, g.id);
         if (members.length === 1) { members.forEach(i => leaf(i, colour)); return; }
-        if (!open(key)) {
+        if (!open(key) && !members.some(i => state.disclose?.has(i))) {
             for (const i of members) { invariant(!representatives.has(i), 'Duplicate visible representative'); representatives.set(i, key); }
             nodes.push({ key, id: g.id, level: l, label: g.label, members, kind: 'community', colour, size: communitySize(members.length), side, ghost: false, halo: false, status: null, relevant: relevant(members) });
             return;

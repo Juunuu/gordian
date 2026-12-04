@@ -139,7 +139,7 @@ export class Scene {
         this.stars = this.makeStars();
         this.sky.add(this.backdrop, this.stars);
         this.resizeObserver = new ResizeObserver(() => this.resize());
-        this.resizeObserver.observe(host);
+        this.resizeObserver.observe(this.canvas);
         this.updateSettings(settings);
     }
     /** Static procedural sky: tiny, dim, untouchable points at infinity, distinct from files. */
@@ -184,9 +184,9 @@ export class Scene {
         if (themeChanged || motionChanged) this.dirty = true;
         if (this.atlas) this.restyle(undefined, true);
     }
-    private resize() {
+    resize() {
         if (this.closed) return;
-        this.width = Math.max(1, this.host.clientWidth); this.height = Math.max(1, this.host.clientHeight);
+        this.width = Math.max(1, this.canvas.clientWidth); this.height = Math.max(1, this.canvas.clientHeight);
         const ratio = Math.max(.75, Math.min(this.host.ownerDocument.defaultView?.devicePixelRatio ?? 1, this.settings.quality));
         if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
         const size = this.renderer.getSize(new THREE.Vector2());
@@ -798,8 +798,28 @@ export class Scene {
         const sp = box.getBoundingSphere(new THREE.Sphere());
         return { centre: sp.center.toArray() as Vec, radius: sp.radius + 6 };
     }
-    fit(animate = true) { const b = this.bounds(); if (b) this.navigation.focus(b.centre, b.radius, animate); this.invalidate(); }
-    focus(b: { centre: Vec; radius: number } | null, animate = true, offsetPx = 0) { if (b) this.navigation.focus(b.centre, Math.max(b.radius, 14), animate, offsetPx); this.invalidate(); }
+    /** Fit the incident edges around the selected file, not around their centroid.
+     * Target positions are the settled coordinates of the current cut, including
+     * newly disclosed neighbours. Curves bow within the radial endpoint bound;
+     * navigation reserves additional screen space for node cores and labels. */
+    neighbourhoodBounds(keys: Iterable<string>): { centre: Vec; radius: number } | null {
+        const atlas = this.atlas;
+        if (!atlas) return null;
+        const key = [...keys][0], i = key === undefined ? undefined : this.nodeIndex.get(key);
+        if (i === undefined) return null;
+        if (this.dirty) this.computeTargets();
+        const centre = new THREE.Vector3().fromArray(this.target, i * 3);
+        let radius = Math.max(14, atlas.nodes[i].size);
+        const point = new THREE.Vector3();
+        for (const index of this.adjacency.get(key) ?? []) {
+            const e = atlas.edges[index], j = this.nodeIndex.get(e.from === key ? e.to : e.from)!;
+            point.fromArray(this.target, j * 3);
+            radius = Math.max(radius, centre.distanceTo(point) + atlas.nodes[j].size);
+        }
+        return { centre: centre.toArray() as Vec, radius };
+    }
+    fit(animate = true) { this.resize(); const b = this.bounds(); if (b) this.navigation.focus(b.centre, b.radius, animate); this.invalidate(); }
+    focus(b: { centre: Vec; radius: number } | null, animate = true) { this.resize(); if (b) this.navigation.focus(b.centre, Math.max(b.radius, 14), animate); this.invalidate(); }
     /** Project the same visible membership and core scale as the atlas, even
      * for children that are not yet represented in the current cut. */
     communityScreens(side: Side, groups: { key: string; parent: string | null; members: string[] }[]): CommunityScreen[] {
