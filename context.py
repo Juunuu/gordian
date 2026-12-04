@@ -76,6 +76,42 @@ def retrieve_records(ev, scope, params, allowed, *, related=None, ids=None):
     return result
 
 
+def change_candidates(ev, scope, rows, params, change):
+    """Potential investigation candidates, not a prediction of required edits."""
+    from measure import LOCALITY_HOPS
+    from graph import project
+    require(change in ('implementation','interface','contract'), 'Unknown change scenario')
+    require(not scope['sides'], 'Change scope requires files, symbol, community or island')
+    members = scope['members']
+    candidates = defaultdict(dict)
+    consumers = set()
+    for r in rows:
+        if not workspace_pair(r, ev.files):
+            continue
+        a,b = r['from_file'],r['to_file']
+        d = direction(r,scope)
+        if d == 'outgoing' and b not in members:
+            candidates[b]['dependency_contract'] = 1
+        if change != 'implementation' and d == 'incoming' and a not in members:
+            candidates[a]['potential_consumer'] = 1
+            consumers.add(a)
+    if change == 'contract' and consumers:
+        graph = project(ev.snapshot, **params, evidence=ev)
+        predecessors = defaultdict(set)
+        for e in graph['edges']:
+            predecessors[e['target']].add(e['source'])
+        seen = set(members) | consumers
+        frontier = consumers
+        for hop in range(2, LOCALITY_HOPS + 1):
+            frontier = {a for b in frontier for a in predecessors[b]} - seen
+            for a in frontier:
+                candidates[a]['potential_consumer'] = hop
+            seen.update(frontier)
+    return [dict(type='change_candidate', path=ev.path(i), roles=candidates[i],
+                 source_lines=ev.loc(i) if i in ev.paths else None)
+            for i in sorted(candidates, key=lambda i:(min(candidates[i].values()),ev.path(i),i))]
+
+
 def direction(r,scope):
     if scope['sides']:
         return 'A→B' if r['from_file'] in scope['sides'][0] else 'B→A'
@@ -302,6 +338,7 @@ def entry_md(e, primary=None, aliases=None, meta=None):
             return '- '+safe(f"Primary {p(e['path'])}"+(' ['+e['side']+']' if e.get('side') else '')+('; '+e['projection_status'] if e['projection_status']!='active' else '')+('; source unavailable' if not e['available'] else ''))+'\n'
         return '- '+safe(f"Primary {p(e['path'])}; {e['projection_status']}; "+', '.join(r+' ('+', '.join(b)+')' for r,b in e['role'].items())+('; source unavailable' if not e['available'] else '')+('; side '+e['side'] if e.get('side') else '')+('; community '+str(e['community']) if e.get('community') else ''))+'\n'
     if t=='membership':return '- '+safe(e['kind']+' '+e['tag'])+'\n'
+    if t=='change_candidate':return '- '+safe(f"Investigate {p(e['path'])}; "+', '.join(f'{k} at hop {v}' for k,v in e['roles'].items()))+'\n'
     if t=='candidate':return '- '+safe(f"Candidate {p(e['path'])}; {e['reason']}; {e['source_lines']} lines")+'\n'
     if t=='origin':return '- '+safe(f"Origin {e['method']} {e['origin']}; seeds: "+(', '.join(p(x) for x in e['seeds']) or 'none'))+'\n'
     if t=='composition':return '- '+safe(f"{e['side']} composition ({e['files']} files, non-exclusive): "+', '.join(f'{k} {v}' for k,v in e['packages'].items())+f"; unknown {e['unknown']}")+'\n'
@@ -333,6 +370,8 @@ def markdown_header(meta, heading):
     lines.append('Static evidence does not establish completeness. Omitted contexts: '+str(m['omitted_units'])+'. See capture limitations.')
     cov=m['coverage']
     if cov:lines.append('Coverage observations: '+', '.join(f'{k} {v}' for k,v in cov.items() if k!='records'))
+    if m.get('change_scope'):
+        c=m['change_scope'];lines.append(f"Change scenario: {c['scenario']}; {c['candidates']} external candidates (observed reach, not required changes)")
     if m.get('discovery_measurements'):
         lines.append('Discovery: '+', '.join(f'{k} {v:.3g}' if isinstance(v,float) else f'{k} {v}' for k,v in m['discovery_measurements'].items()))
     if m.get('seam_sides'):lines.append('Sides: '+ '; '.join(f'{letter} = {x["label"]}' for letter,x in zip('AB',m['seam_sides'])))
@@ -392,11 +431,13 @@ def render(meta, entries, total, *, format='markdown', budget=4096, heading='# G
 
 def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, kinds=None,
             detail='briefing', format='markdown', budget=4096, include_source=False,
-            supporting=False, analysis=None,audit=None, related=None, evidence_ids=None, evidence_scope=None):
+            supporting=False, analysis=None,audit=None, related=None, evidence_ids=None, evidence_scope=None, change=None):
     s=ev.snapshot; members=scope['members']; entity=scope['entity']
     dp,dc,dk=selection(s,**discovery)
     ep,ec,ek=selection(s,evidence_lens,dp['contexts'] if contexts is None else contexts,kinds)
     rows=retrieve_records(ev,scope,ep,ek,related=related,ids=evidence_ids)
+    require(not change or (related is None and evidence_ids is None and evidence_scope is None), 'Change scenarios cannot be combined with related-file, evidence-id or evidence-scope filters')
+    candidates=change_candidates(ev,scope,rows,ep,change) if change else []
     require(evidence_scope is None or evidence_scope in EVIDENCE_SCOPES,'Unknown evidence scope')
     if evidence_scope and evidence_scope!='all':rows=[r for r in rows if category(r,ev.files)==evidence_scope]
     categories=defaultdict(list)
@@ -421,6 +462,8 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
               outside_discovery_selection_records=outside,outside_discovery_graph_records=outside_graph,status=s['status'],limitations='Static evidence; absence is not independence or behavioural coverage. Source roles do not establish entity ownership. See snapshot limitations.',
               source_policy='primary + supporting' if supporting else 'primary' if include_source else 'none',
               max_bytes=budget, retrieval='Repeat scope with --detail evidence or --detail complete --output FILE; narrow with --related-file, --evidence-kind or --evidence-id. Complete output is canonical JSON; use contexts for full context IDs.')
+    if change:
+        meta['change_scope']=dict(scenario=change,candidates=len(candidates),basis='Observed workspace relationships; potential investigation, not predicted changes.')
     coverage=Counter()
     for i in members:
         for c,counts_by_context in ev.coverage.get(i,{}).items():
@@ -475,6 +518,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
             yield entry,0,True
         if detail=='complete':
             yield from file_entries()
+            for item in candidates:yield item,0,False
             for r in rows:yield dict(type='canonical',record=r),1,True
             return
         # Scope membership and origins precede occurrence detail.
@@ -482,6 +526,7 @@ def context(ev, scope, discovery, *, evidence_lens='combined', contexts=None, ki
             ident=origin['origin']; label=ev.path(ident) if origin['method']=='file' else next((x['label'] for x in (audit['seams'] if origin['method']=='seam' else scope['partition']['communities']) if x['id']==ident),ident)
             yield dict(type='origin',method=origin['method'],origin=label,seeds=sorted(ev.path(i) for i in origin['seeds'])),0,False
         yield from file_entries()
+        for item in candidates:yield item,0,False
         if first_support is not None:
             yield first_support,0,False
             for entry,mandatory in sources:yield entry,0,mandatory

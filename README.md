@@ -167,8 +167,10 @@ files are reported separately. The observed interface is not the declared public
 API, and graph reach is not required agent reading or predicted runtime impact.
 These measurements are derived from the selected projection, not discovery weights.
 Use the existing audit topology for actual file SCCs and quotient cycle components
-(which are distinct). Use symbol context for consumers of a particular entity;
-an implementation change does not necessarily affect every reachable consumer.
+(which are distinct). Add `--change implementation|interface|contract` to a context
+query for directional investigation candidates, including exact first-hop entity
+consumers for symbol queries. Contract scenarios expand incoming file reach up
+to three hops. No candidate is a claim that code must change.
 Locality summaries participate in existing historical comparisons and bounded
 community context. The Observatory exposes detailed locality in community and
 island dashboards and scalar comparisons. Regenerate pre-P13 analyses and exports.

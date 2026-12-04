@@ -452,7 +452,7 @@ def briefing(result,before,after,*,detail='briefing',format='markdown',budget=40
     metrics = ('files', 'source_lines', 'unavailable_source_files', 'source_bytes', 'internal_directed')
     if result['scope']['kind'] != 'workspace':
         metrics += ('incoming_directed', 'outgoing_directed', 'distinct_external_files',
-                    'conductance', 'cohesion', 'boundary_concentration')
+                    'conductance', 'cohesion', 'boundary_concentration', 'boundary_files', 'consumed_entities', 'combined_2hop_lines', 'combined_2hop_unavailable')
     measurements = result['measurements']
     meta=dict(before=result['before_snapshot'],after=result['after_snapshot'],scope=result['scope']['kind'],lens=result['projection']['lens'],comparability=compat['status'],limitations=compat['limitations'],contexts=dict(matched=len(result['compared_projection'][0]['contexts']),excluded_before=len(compat['excluded_before']),excluded_after=len(compat['excluded_after'])),source=result['scope_inventory_counts'],pairs=dict(sorted(counts.items())),measurements={k:[result['measurements'][side].get(k) for side in ('before','after')] for k in metrics if k in measurements['before']},measurement_order='before, after',retrieval='--detail evidence [--related-file PATH]; --detail complete --output FILE. Evidence IDs refer to the originating snapshots.')
     if result['scope']['id']:meta['scope_id']=result['scope']['id']

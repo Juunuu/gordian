@@ -162,7 +162,7 @@ def run_context(a):
             require(len(found)==1,'Evidence ID must be unique: '+q);ids.add(found[0])
     data=context(ev,scope,discovery,evidence_lens=a.evidence_lens,contexts=a.evidence_context,kinds=a.evidence_kind,
                  detail=a.detail,format='json' if a.detail=='complete' else a.format,budget=budget,include_source=a.include_source,
-                 supporting=a.supporting_source,analysis=analysis,audit=artifact,related=ev.resolve_file(a.related_file) if a.related_file else None,evidence_ids=ids,evidence_scope=a.evidence_scope)
+                 supporting=a.supporting_source,analysis=analysis,audit=artifact,related=ev.resolve_file(a.related_file) if a.related_file else None,evidence_ids=ids,evidence_scope=a.evidence_scope,change=a.change)
     if a.output:
         dest=a.output.resolve()
         require(not dest.is_relative_to((a.snapshot/'sources').resolve()),'Output must be outside captured sources')
@@ -266,6 +266,7 @@ def main():
     q.add_argument('--evidence-context',action='append',help='Explicitly replace originating context selection; repeatable')
     q.add_argument('--evidence-scope',choices=('workspace','internal','external','runtime','other','all'),help='Explicit evidence category filter; all requests every category in detail')
     q.add_argument('--evidence-kind',action='append');q.add_argument('--evidence-id',action='append');q.add_argument('--related-file')
+    q.add_argument('--change',choices=('implementation','interface','contract'),help='Add bounded investigation candidates for the proposed change; not predicted impact')
     q.add_argument('--detail',choices=('briefing','evidence','complete'),default='briefing')
     q.add_argument('--format',choices=('markdown','json'),default='markdown');q.add_argument('--max-bytes',type=int)
     q.add_argument('--include-source',action='store_true');q.add_argument('--supporting-source',action='store_true');q.add_argument('--output',type=Path)

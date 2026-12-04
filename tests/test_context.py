@@ -39,6 +39,23 @@ class Context(unittest.TestCase):
         r=subprocess.run([sys.executable,*([] if site else ['-S']),str(CLI),'context',str(self.bundle),*map(str,args)],capture_output=True,env=dict(os.environ,PYTHONHASHSEED=seed))
         self.assertEqual(r.returncode==0,ok,r.stderr.decode());return r
 
+    def test_change_scenarios(self):
+        def candidates(result):
+            return {r['path']:r['roles'] for r in result['entries'] if r['type']=='change_candidate'}
+        impl=candidates(self.query(file='b.rs',change='implementation',budget=16384))
+        interface=candidates(self.query(file='b.rs',change='interface',budget=16384))
+        self.assertEqual(impl, {'alpha/a.rs':{'dependency_contract':1},'beta/c.rs':{'dependency_contract':1}})
+        self.assertEqual(interface['alpha/o.rs'],{'potential_consumer':1})
+        self.assertEqual(interface['alpha/a.rs'],{'dependency_contract':1,'potential_consumer':1})
+        contract=candidates(self.query(file='c.rs',change='contract',budget=16384))
+        self.assertEqual(contract['alpha/b.rs'],{'potential_consumer':1})
+        self.assertEqual(contract['alpha/a.rs'],{'potential_consumer':2})
+        self.assertEqual(contract['alpha/o.rs'],{'potential_consumer':2})
+        e=self.ev()
+        symbol=next(x for x in e.entities.values() if x['name']=='b' and x['context']==self.cy)
+        exact=candidates(self.query(file=None,symbol=symbol['id'],change='interface',budget=16384))
+        self.assertEqual(exact, {'alpha/a.rs':{'potential_consumer':1}})
+
     def test_file_scope_and_measurement_agreement(self):
         result=self.query(); m=result['metadata']; count=result['summary']
         self.assertEqual(m['record_directions'],{'incoming':1,'outgoing':6,'internal':1})
